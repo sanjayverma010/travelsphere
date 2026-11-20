@@ -24,7 +24,7 @@
 
 ## Live System Verification
 
-- **Verified Git Commit**: `5be92a1` (Multi-city location-based referral)
+- **Verified Git Commit**: `83c0eeb` (Multi-city location-based referral)
 - **Host**: `http://localhost:8080`
 - **Nearby Places View**: `http://localhost:8080/nearby`
 - **Health**: `http://localhost:8080/actuator/health` -> `{"status":"UP"}`
