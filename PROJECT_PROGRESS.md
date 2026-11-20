@@ -24,7 +24,7 @@
 
 ## Live System Verification
 
-- **Verified Git Commit**: `e7405be0dc5a88505be99b4704a8d83aa2bc7410` (updated with interactive map & GPS)
+- **Verified Git Commit**: `cab09d4` (interactive Leaflet map, GPS geolocation, distance calculations)
 - **Host**: `http://localhost:8080`
 - **Nearby with Interactive Leaflet Map**: `http://localhost:8080/nearby`
 - **Health**: `http://localhost:8080/actuator/health` -> `{"status":"UP"}`
