@@ -138,13 +138,23 @@ body {
 .place-rating { position: absolute; right: 18px; top: 18px; margin: 0; color: #8a641f; font-weight: 700; }
 
 .nearby-view { min-height: calc(100vh - 72px); background: white; }
-.nearby-list { max-height: calc(100vh - 72px); overflow-y: auto; padding: 36px !important; }
+.nearby-list { max-height: calc(100vh - 72px); overflow-y: auto; padding: 24px 32px !important; }
 .nearby-heading { font-family: Georgia, serif; color: var(--travelsphere-green); margin-bottom: 4px; }
-.nearby-card { width: 100%; padding: 12px 0; border-bottom: 1px solid #edf1ee; }
-.nearby-card-image { object-fit: cover; border-radius: 10px; }
-.nearby-card h3 { margin: 6px 0 2px; font-family: Georgia, serif; }
-.nearby-card p { margin: 0; color: #6a7972; }
-.nearby-map { min-height: calc(100vh - 72px); background: linear-gradient(135deg,#dce9df,#edf1e7); }
+.nearby-card { width: 100%; padding: 14px !important; border-bottom: 1px solid #edf1ee; border-radius: 12px; cursor: pointer; transition: all 0.2s ease; gap: 14px; }
+.nearby-card:hover { background: #f3f7f5; transform: translateY(-2px); box-shadow: 0 4px 16px rgba(18,55,42,0.06); }
+.nearby-card-image { object-fit: cover; border-radius: 10px; width: 140px; height: 110px; flex-shrink: 0; }
+.nearby-card h3 { margin: 4px 0 2px; font-family: Georgia, serif; color: var(--travelsphere-green); }
+.nearby-card p { margin: 0; color: #6a7972; font-size: 13px; }
+.nearby-map { min-height: calc(100vh - 72px); position: relative; background: #e5ede7; }
+#travelsphere-map { width: 100%; height: 100%; min-height: calc(100vh - 72px); z-index: 1; }
+
+.distance-badge { background: #e8f5e9; color: #2e7d32; font-size: 12px; font-weight: 700; padding: 3px 8px; border-radius: 12px; display: inline-flex; align-items: center; gap: 4px; }
+.category-badge-tag { background: #eef2f0; color: #4b6357; font-size: 11px; font-weight: 700; text-transform: uppercase; padding: 2px 7px; border-radius: 6px; letter-spacing: 0.5px; }
+.map-popup-card { width: 220px; font-family: "Inter", sans-serif; }
+.map-popup-img { width: 100%; height: 110px; object-fit: cover; border-radius: 6px; }
+.map-popup-title { font-family: Georgia, serif; font-size: 16px; font-weight: 700; margin: 6px 0 2px; color: var(--travelsphere-green); }
+.map-popup-cat { font-size: 11px; text-transform: uppercase; color: #77877f; font-weight: 600; }
+.map-popup-btn { display: inline-block; margin-top: 8px; padding: 6px 12px; background: var(--travelsphere-green); color: white !important; text-decoration: none; border-radius: 6px; font-size: 12px; font-weight: 600; }
 
 @media (max-width: 900px) {
   .nav-links { display: none; }

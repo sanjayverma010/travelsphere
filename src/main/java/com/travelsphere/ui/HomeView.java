@@ -2,10 +2,13 @@ package com.travelsphere.ui;
 
 import com.travelsphere.places.Place;
 import com.travelsphere.places.PlaceCatalog;
+import com.vaadin.flow.component.Key;
+import com.vaadin.flow.component.UI;
 import com.vaadin.flow.component.button.Button;
 import com.vaadin.flow.component.button.ButtonVariant;
 import com.vaadin.flow.component.html.*;
 import com.vaadin.flow.component.icon.VaadinIcon;
+import com.vaadin.flow.component.notification.Notification;
 import com.vaadin.flow.component.orderedlayout.HorizontalLayout;
 import com.vaadin.flow.component.orderedlayout.VerticalLayout;
 import com.vaadin.flow.component.textfield.TextField;
@@ -13,9 +16,13 @@ import com.vaadin.flow.router.PageTitle;
 import com.vaadin.flow.router.Route;
 import com.vaadin.flow.router.RouterLink;
 
+import java.net.URLEncoder;
+import java.nio.charset.StandardCharsets;
+
 @Route(value = "", layout = MainLayout.class)
-@PageTitle("TravelSphere | Discover your next journey")
+@PageTitle("TravelSphere | Discover Tourist Attractions Near You")
 public class HomeView extends VerticalLayout {
+
     public HomeView() {
         setPadding(false);
         setSpacing(false);
@@ -40,25 +47,65 @@ public class HomeView extends VerticalLayout {
         H1 title = new H1();
         title.add(new Span("Find wonder "), new Span("near you"));
         title.addClassName("hero-title");
-        Paragraph intro = new Paragraph("Discover remarkable places, hidden gems, and unforgettable experiences around every corner.");
+        Paragraph intro = new Paragraph("Discover temples, waterfalls, monuments, hill stations, and heritage sites around your current location.");
         intro.addClassName("hero-intro");
 
         HorizontalLayout searchRow = new HorizontalLayout();
         searchRow.addClassName("search-row");
         TextField search = new TextField();
-        search.setPlaceholder("Search a city, landmark or experience");
+        search.setPlaceholder("Search a city, monument, temple or destination...");
         search.setPrefixComponent(VaadinIcon.SEARCH.create());
         search.setWidth("520px");
         search.addClassName("hero-search");
+
         Button explore = new Button("Explore", VaadinIcon.ARROW_RIGHT.create());
         explore.addThemeVariants(ButtonVariant.LUMO_PRIMARY);
         explore.addClassName("explore-button");
+
+        Runnable performSearch = () -> {
+            String val = search.getValue();
+            if (val != null && !val.trim().isEmpty()) {
+                String encoded = URLEncoder.encode(val.trim(), StandardCharsets.UTF_8);
+                UI.getCurrent().getPage().setLocation("/nearby?q=" + encoded);
+            } else {
+                UI.getCurrent().getPage().setLocation("/nearby");
+            }
+        };
+
+        explore.addClickListener(e -> performSearch.run());
+        search.addKeyDownListener(Key.ENTER, e -> performSearch.run());
+
         searchRow.add(search, explore);
 
         HorizontalLayout location = new HorizontalLayout();
         location.addClassName("location-row");
         location.setAlignItems(Alignment.CENTER);
-        location.add(VaadinIcon.LOCATION_ARROW.create(), new Span("Use my current location"));
+        location.getStyle().set("cursor", "pointer").set("user-select", "none");
+
+        Span locText = new Span("Use my current GPS location");
+        locText.getStyle().set("text-decoration", "underline").set("font-weight", "600");
+        location.add(VaadinIcon.LOCATION_ARROW.create(), locText);
+
+        location.addClickListener(e -> {
+            Notification.show("Requesting GPS coordinates to find destinations near you...", 3000, Notification.Position.TOP_CENTER);
+            String js = """
+                if (navigator.geolocation) {
+                    navigator.geolocation.getCurrentPosition(
+                        function(pos) {
+                            window.location.href = '/nearby?lat=' + pos.coords.latitude + '&lon=' + pos.coords.longitude;
+                        },
+                        function(err) {
+                            alert('Location permission was denied or unavailable. Showing all places.');
+                            window.location.href = '/nearby';
+                        },
+                        { enableHighAccuracy: true, timeout: 8000 }
+                    );
+                } else {
+                    window.location.href = '/nearby';
+                }
+            """;
+            UI.getCurrent().getPage().executeJs(js);
+        });
 
         content.add(title, intro, searchRow, location);
         hero.add(content);
@@ -75,17 +122,25 @@ public class HomeView extends VerticalLayout {
         categories.addClassName("category-row");
         categories.setWidthFull();
         String[][] items = {
-                {"mountain", "Mountains"},
-                {"temple", "Temples"},
-                {"beach", "Beaches"},
-                {"history", "Heritage"},
-                {"waterfall", "Waterfalls"},
-                {"park", "Nature"}
+                {"mountain", "Mountains", "Mountains"},
+                {"temple", "Temples", "Temples"},
+                {"beach", "Beaches", "Beaches"},
+                {"history", "Heritage", "Forts & Heritage"},
+                {"waterfall", "Waterfalls", "Waterfalls"},
+                {"park", "Lakes & Rivers", "Lakes & Rivers"}
         };
         for (String[] item : items) {
             Div card = new Div();
             card.addClassName("category-card");
+            card.getStyle().set("cursor", "pointer");
             card.add(new Span(categoryIcon(item[0])), new Span(item[1]));
+
+            final String catTarget = item[2];
+            card.addClickListener(e -> {
+                String encoded = URLEncoder.encode(catTarget, StandardCharsets.UTF_8);
+                UI.getCurrent().getPage().setLocation("/nearby?category=" + encoded);
+            });
+
             categories.add(card);
         }
         section.add(heading, categories);
@@ -114,7 +169,7 @@ public class HomeView extends VerticalLayout {
         titleRow.setAlignItems(Alignment.CENTER);
         H2 heading = new H2("Popular destinations");
         heading.addClassName("section-heading");
-        RouterLink viewAll = new RouterLink("View all", NearbyView.class);
+        RouterLink viewAll = new RouterLink("View all on map →", NearbyView.class);
         viewAll.addClassName("view-all");
         titleRow.add(heading, viewAll);
 
@@ -131,6 +186,8 @@ public class HomeView extends VerticalLayout {
     private Div placeCard(Place place) {
         Div card = new Div();
         card.addClassName("place-card");
+        card.getStyle().set("cursor", "pointer");
+
         Image image = new Image(place.image(), place.name());
         image.addClassName("place-image");
         Div body = new Div();
@@ -141,10 +198,16 @@ public class HomeView extends VerticalLayout {
         name.addClassName("place-name");
         Paragraph location = new Paragraph(place.location());
         location.addClassName("place-location");
-        Paragraph rating = new Paragraph("★ " + place.rating());
+        Paragraph rating = new Paragraph("★ " + (place.rating() != null ? place.rating() : "4.8"));
         rating.addClassName("place-rating");
         body.add(category, name, location, rating);
         card.add(image, body);
+
+        card.addClickListener(e -> {
+            String encoded = URLEncoder.encode(place.name(), StandardCharsets.UTF_8);
+            UI.getCurrent().getPage().setLocation("/nearby?q=" + encoded);
+        });
+
         return card;
     }
 }
