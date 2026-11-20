@@ -2,6 +2,7 @@ package com.travelsphere.ui;
 
 import com.travelsphere.places.Place;
 import com.travelsphere.places.PlaceCatalog;
+import com.vaadin.flow.component.ClientCallable;
 import com.vaadin.flow.component.UI;
 import com.vaadin.flow.component.button.Button;
 import com.vaadin.flow.component.button.ButtonVariant;
@@ -20,8 +21,7 @@ import com.vaadin.flow.router.BeforeEnterObserver;
 import com.vaadin.flow.router.PageTitle;
 import com.vaadin.flow.router.Route;
 
-import java.net.URLEncoder;
-import java.nio.charset.StandardCharsets;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 
@@ -33,17 +33,47 @@ public class NearbyView extends HorizontalLayout implements BeforeEnterObserver 
     private final Div mapContainer = new Div();
     private final VerticalLayout cardsContainer = new VerticalLayout();
     private final Span resultCountSpan = new Span();
-    private final Span locationStatusSpan = new Span("Location: Default / All Places");
+    private final Span locationStatusSpan = new Span("📍 Location: Detecting...");
 
     private TextField searchField;
+    private ComboBox<String> citySelector;
     private ComboBox<String> categoryFilter;
     private ComboBox<String> radiusFilter;
 
     private Double currentUserLat = null;
     private Double currentUserLon = null;
-    private double currentRadiusKm = 1000.0;
+    private String currentAreaName = "Auto Detected";
+    private double currentRadiusKm = 150.0;
     private String currentCategory = "All";
     private String currentSearch = "";
+
+    // Predefined popular cities with their precise GPS coordinates
+    private static final Map<String, double[]> CITY_COORDINATES = new HashMap<>();
+    static {
+        CITY_COORDINATES.put("Delhi NCR", new double[]{28.6139, 77.2090});
+        CITY_COORDINATES.put("Mumbai, Maharashtra", new double[]{18.9220, 72.8347});
+        CITY_COORDINATES.put("Bengaluru, Karnataka", new double[]{12.9716, 77.5946});
+        CITY_COORDINATES.put("Pune, Maharashtra", new double[]{18.5204, 73.8567});
+        CITY_COORDINATES.put("Jaipur, Rajasthan", new double[]{26.9124, 75.7873});
+        CITY_COORDINATES.put("Agra, Uttar Pradesh", new double[]{27.1767, 78.0081});
+        CITY_COORDINATES.put("Indore, Madhya Pradesh", new double[]{22.7196, 75.8577});
+        CITY_COORDINATES.put("Bhopal, Madhya Pradesh", new double[]{23.2599, 77.4126});
+        CITY_COORDINATES.put("Hyderabad, Telangana", new double[]{17.3850, 78.4867});
+        CITY_COORDINATES.put("Kolkata, West Bengal", new double[]{22.5726, 88.3639});
+        CITY_COORDINATES.put("Chennai, Tamil Nadu", new double[]{13.0827, 80.2707});
+        CITY_COORDINATES.put("Goa", new double[]{15.4989, 73.8278});
+        CITY_COORDINATES.put("Kochi / Alleppey, Kerala", new double[]{9.9312, 76.2673});
+        CITY_COORDINATES.put("Varanasi, Uttar Pradesh", new double[]{25.3176, 82.9739});
+        CITY_COORDINATES.put("Lucknow, Uttar Pradesh", new double[]{26.8467, 80.9462});
+        CITY_COORDINATES.put("Ahmedabad, Gujarat", new double[]{23.0225, 72.5714});
+        CITY_COORDINATES.put("Amritsar, Punjab", new double[]{31.6340, 74.8723});
+        CITY_COORDINATES.put("Shimla, Himachal", new double[]{31.1048, 77.1734});
+        CITY_COORDINATES.put("Manali, Himachal", new double[]{32.2396, 77.1887});
+        CITY_COORDINATES.put("Udaipur, Rajasthan", new double[]{24.5854, 73.7125});
+        CITY_COORDINATES.put("Rishikesh, Uttarakhand", new double[]{30.0869, 78.2676});
+        CITY_COORDINATES.put("Srinagar, Kashmir", new double[]{34.0837, 74.7973});
+        CITY_COORDINATES.put("Leh, Ladakh", new double[]{34.1526, 77.5771});
+    }
 
     public NearbyView() {
         setWidthFull();
@@ -56,6 +86,9 @@ public class NearbyView extends HorizontalLayout implements BeforeEnterObserver 
         setupMapPane();
 
         add(listPane, mapContainer);
+
+        // Auto trigger browser GPS detection on load
+        triggerClientLocationDetection();
     }
 
     private void setupListPane() {
@@ -66,30 +99,74 @@ public class NearbyView extends HorizontalLayout implements BeforeEnterObserver 
 
         H1 heading = new H1("Explore Nearby Places");
         heading.addClassName("nearby-heading");
-        Paragraph intro = new Paragraph("Discover temples, waterfalls, monuments, mountains, and heritage around your location.");
-        intro.getStyle().set("margin", "0 0 16px 0").set("color", "#66766f");
+        Paragraph intro = new Paragraph("Showing tourist destinations near your current location, sorted by distance.");
+        intro.getStyle().set("margin", "0 0 14px 0").set("color", "#66766f");
 
-        // Location Action Row
+        // Location & City Selector Row
         HorizontalLayout locationRow = new HorizontalLayout();
         locationRow.setWidthFull();
         locationRow.setAlignItems(FlexComponent.Alignment.CENTER);
-        locationRow.getStyle().set("margin-bottom", "14px").set("gap", "12px");
+        locationRow.getStyle().set("gap", "10px").set("margin-bottom", "10px");
 
-        Button detectLocationBtn = new Button("Detect My GPS Location", VaadinIcon.MAP_MARKER.create());
-        detectLocationBtn.addThemeVariants(ButtonVariant.LUMO_PRIMARY);
-        detectLocationBtn.addClickListener(e -> requestBrowserGeolocation());
+        Button gpsButton = new Button("Use My Live GPS", VaadinIcon.CROSSHAIRS.create());
+        gpsButton.addThemeVariants(ButtonVariant.LUMO_PRIMARY);
+        gpsButton.addClickListener(e -> triggerClientLocationDetection());
 
+        citySelector = new ComboBox<>();
+        citySelector.setPlaceholder("Or Choose City / Region...");
+        citySelector.setItems(
+                "Delhi NCR",
+                "Mumbai, Maharashtra",
+                "Bengaluru, Karnataka",
+                "Pune, Maharashtra",
+                "Jaipur, Rajasthan",
+                "Agra, Uttar Pradesh",
+                "Indore, Madhya Pradesh",
+                "Bhopal, Madhya Pradesh",
+                "Hyderabad, Telangana",
+                "Kolkata, West Bengal",
+                "Chennai, Tamil Nadu",
+                "Goa",
+                "Kochi / Alleppey, Kerala",
+                "Varanasi, Uttar Pradesh",
+                "Lucknow, Uttar Pradesh",
+                "Ahmedabad, Gujarat",
+                "Amritsar, Punjab",
+                "Shimla, Himachal",
+                "Manali, Himachal",
+                "Udaipur, Rajasthan",
+                "Rishikesh, Uttarakhand",
+                "Srinagar, Kashmir",
+                "Leh, Ladakh"
+        );
+        citySelector.setWidth("60%");
+        citySelector.addValueChangeListener(e -> {
+            String selected = e.getValue();
+            if (selected != null && CITY_COORDINATES.containsKey(selected)) {
+                double[] coords = CITY_COORDINATES.get(selected);
+                setUserCoordinates(coords[0], coords[1], selected);
+                Notification.show("Updated location to " + selected, 2500, Notification.Position.TOP_CENTER);
+            }
+        });
+
+        locationRow.add(gpsButton, citySelector);
+
+        // Status Badge Row
+        HorizontalLayout statusRow = new HorizontalLayout();
+        statusRow.setAlignItems(FlexComponent.Alignment.CENTER);
+        statusRow.getStyle().set("margin-bottom", "12px");
         locationStatusSpan.addClassName("distance-badge");
-        locationRow.add(detectLocationBtn, locationStatusSpan);
+        locationStatusSpan.getStyle().set("font-size", "13px").set("padding", "4px 10px");
+        statusRow.add(locationStatusSpan);
 
-        // Filter Controls
+        // Filter Controls Row
         HorizontalLayout filterRow = new HorizontalLayout();
         filterRow.setWidthFull();
         filterRow.setAlignItems(FlexComponent.Alignment.CENTER);
         filterRow.getStyle().set("gap", "10px").set("margin-bottom", "12px");
 
         searchField = new TextField();
-        searchField.setPlaceholder("Search place or city...");
+        searchField.setPlaceholder("Search place or monument...");
         searchField.setPrefixComponent(VaadinIcon.SEARCH.create());
         searchField.setClearButtonVisible(true);
         searchField.setValueChangeMode(ValueChangeMode.LAZY);
@@ -113,7 +190,6 @@ public class NearbyView extends HorizontalLayout implements BeforeEnterObserver 
                 "Adventure"
         );
         categoryFilter.setValue("All");
-        categoryFilter.setPlaceholder("Category");
         categoryFilter.addValueChangeListener(e -> {
             currentCategory = e.getValue() != null ? e.getValue() : "All";
             refreshPlaces();
@@ -121,14 +197,26 @@ public class NearbyView extends HorizontalLayout implements BeforeEnterObserver 
         categoryFilter.setWidth("35%");
 
         radiusFilter = new ComboBox<>();
-        radiusFilter.setItems("25 km", "50 km", "100 km", "500 km", "Any distance");
-        radiusFilter.setValue("Any distance");
+        radiusFilter.setItems(
+                "Within 25 km",
+                "Within 50 km",
+                "Within 100 km",
+                "Within 250 km",
+                "Any distance"
+        );
+        radiusFilter.setValue("Within 100 km");
         radiusFilter.addValueChangeListener(e -> {
             String val = e.getValue();
             if (val == null || val.startsWith("Any")) {
                 currentRadiusKm = 20000.0;
-            } else {
-                currentRadiusKm = Double.parseDouble(val.replace(" km", "").trim());
+            } else if (val.contains("25 km")) {
+                currentRadiusKm = 25.0;
+            } else if (val.contains("50 km")) {
+                currentRadiusKm = 50.0;
+            } else if (val.contains("100 km")) {
+                currentRadiusKm = 100.0;
+            } else if (val.contains("250 km")) {
+                currentRadiusKm = 250.0;
             }
             refreshPlaces();
         });
@@ -146,7 +234,7 @@ public class NearbyView extends HorizontalLayout implements BeforeEnterObserver 
         cardsContainer.setPadding(false);
         cardsContainer.setSpacing(true);
 
-        listPane.add(heading, intro, locationRow, filterRow, resultCountSpan, cardsContainer);
+        listPane.add(heading, intro, locationRow, statusRow, filterRow, resultCountSpan, cardsContainer);
     }
 
     private void setupMapPane() {
@@ -162,10 +250,14 @@ public class NearbyView extends HorizontalLayout implements BeforeEnterObserver 
 
         if (params.containsKey("lat") && params.containsKey("lon")) {
             try {
-                currentUserLat = Double.parseDouble(params.get("lat").get(0));
-                currentUserLon = Double.parseDouble(params.get("lon").get(0));
-                locationStatusSpan.setText(String.format("📍 GPS: %.3f, %.3f", currentUserLat, currentUserLon));
+                double lat = Double.parseDouble(params.get("lat").get(0));
+                double lon = Double.parseDouble(params.get("lon").get(0));
+                setUserCoordinates(lat, lon, "Detected GPS");
             } catch (Exception ignored) {}
+        } else if (currentUserLat == null) {
+            // Default center: Delhi NCR
+            double[] def = CITY_COORDINATES.get("Delhi NCR");
+            setUserCoordinates(def[0], def[1], "Delhi NCR (Select your city above)");
         }
 
         if (params.containsKey("category")) {
@@ -183,32 +275,57 @@ public class NearbyView extends HorizontalLayout implements BeforeEnterObserver 
         refreshPlaces();
     }
 
-    private void requestBrowserGeolocation() {
-        Notification.show("Requesting device GPS coordinates...", 3000, Notification.Position.TOP_CENTER);
+    /**
+     * Seamless client-side JavaScript geolocation bridge.
+     * Detects real device GPS without page reload.
+     */
+    private void triggerClientLocationDetection() {
+        Notification.show("Detecting your location via GPS...", 2500, Notification.Position.TOP_CENTER);
 
         String js = """
-            if (navigator.geolocation) {
-                navigator.geolocation.getCurrentPosition(
-                    function(position) {
-                        var lat = position.coords.latitude;
-                        var lon = position.coords.longitude;
-                        var newUrl = window.location.pathname + '?lat=' + lat + '&lon=' + lon;
-                        window.location.href = newUrl;
-                    },
-                    function(error) {
-                        var msg = 'Location error: ' + error.message;
-                        if (error.code === 1) {
-                            msg = 'Location permission was denied. You can search by city name manually.';
-                        }
-                        alert(msg);
-                    },
-                    { enableHighAccuracy: true, timeout: 10000, maximumAge: 60000 }
-                );
-            } else {
-                alert('Geolocation is not supported by your browser.');
-            }
+            (function(elem) {
+                if (navigator.geolocation) {
+                    navigator.geolocation.getCurrentPosition(
+                        function(position) {
+                            var lat = position.coords.latitude;
+                            var lon = position.coords.longitude;
+                            
+                            // Reverse geocode to get human-readable city/district name
+                            var nominatimUrl = 'https://nominatim.openstreetmap.org/reverse?format=json&lat=' + lat + '&lon=' + lon;
+                            fetch(nominatimUrl, { headers: { 'User-Agent': 'TravelSphere-App/1.0' } })
+                                .then(function(res) { return res.json(); })
+                                .then(function(data) {
+                                    var addr = data.address || {};
+                                    var city = addr.city || addr.town || addr.municipality || addr.state_district || addr.state || 'My Location';
+                                    elem.$server.onClientLocationFound(lat, lon, city);
+                                })
+                                .catch(function() {
+                                    elem.$server.onClientLocationFound(lat, lon, 'GPS Location');
+                                });
+                        },
+                        function(error) {
+                            console.warn('Geolocation denied or error:', error.message);
+                        },
+                        { enableHighAccuracy: true, timeout: 8000, maximumAge: 60000 }
+                    );
+                }
+            })(document.querySelector('nearby-view') || document.body);
         """;
         UI.getCurrent().getPage().executeJs(js);
+    }
+
+    @ClientCallable
+    public void onClientLocationFound(double lat, double lon, String areaName) {
+        setUserCoordinates(lat, lon, areaName);
+        Notification.show("📍 Location detected: " + areaName, 3000, Notification.Position.TOP_CENTER);
+    }
+
+    public void setUserCoordinates(double lat, double lon, String areaName) {
+        this.currentUserLat = lat;
+        this.currentUserLon = lon;
+        this.currentAreaName = areaName;
+        this.locationStatusSpan.setText(String.format("📍 Active Location: %s (%.3f, %.3f)", areaName, lat, lon));
+        refreshPlaces();
     }
 
     private void refreshPlaces() {
@@ -221,15 +338,15 @@ public class NearbyView extends HorizontalLayout implements BeforeEnterObserver 
         );
 
         cardsContainer.removeAll();
-        resultCountSpan.setText(String.format("Showing %d tourist destinations", places.size()));
+        resultCountSpan.setText(String.format("Showing %d tourist destinations near %s", places.size(), currentAreaName));
 
         if (places.isEmpty()) {
             Div empty = new Div();
             empty.getStyle().set("padding", "32px")
                     .set("text-align", "center")
                     .set("color", "#66766f");
-            empty.add(new H3("No destinations found"));
-            empty.add(new Paragraph("Try increasing the search radius or changing the category filter."));
+            empty.add(new H3("No destinations found within " + (int)currentRadiusKm + " km"));
+            empty.add(new Paragraph("Try selecting 'Within 250 km' or 'Any distance', or choose a nearby city from the dropdown."));
             cardsContainer.add(empty);
         } else {
             for (Place place : places) {
@@ -339,6 +456,7 @@ public class NearbyView extends HorizontalLayout implements BeforeEnterObserver 
 
         String userLatStr = currentUserLat != null ? currentUserLat.toString() : "null";
         String userLonStr = currentUserLon != null ? currentUserLon.toString() : "null";
+        String areaNameEscaped = escapeJs(currentAreaName);
 
         String initScript = String.format("""
             (function() {
@@ -354,17 +472,18 @@ public class NearbyView extends HorizontalLayout implements BeforeEnterObserver 
                     
                     var userLat = %s;
                     var userLon = %s;
+                    var areaName = '%s';
                     var places = %s;
                     
-                    var defaultCenter = [22.5, 79.5]; // Center of India
+                    var defaultCenter = [22.5, 79.5];
                     var defaultZoom = 5;
                     
                     if (userLat !== null && userLon !== null) {
                         defaultCenter = [userLat, userLon];
-                        defaultZoom = 9;
+                        defaultZoom = 11;
                     } else if (places.length > 0) {
                         defaultCenter = [places[0].lat, places[0].lon];
-                        defaultZoom = 7;
+                        defaultZoom = 9;
                     }
                     
                     var map = L.map('travelsphere-map').setView(defaultCenter, defaultZoom);
@@ -380,13 +499,13 @@ public class NearbyView extends HorizontalLayout implements BeforeEnterObserver 
                     if (userLat !== null && userLon !== null) {
                         var userIcon = L.divIcon({
                             className: 'user-pin-icon',
-                            html: '<div style="width:20px;height:20px;border-radius:50%%;background:#1e88e5;border:3px solid white;box-shadow:0 0 12px rgba(30,136,229,0.8);"></div>',
-                            iconSize: [20, 20],
-                            iconAnchor: [10, 10]
+                            html: '<div style="width:24px;height:24px;border-radius:50%%;background:#1e88e5;border:3px solid white;box-shadow:0 0 15px rgba(30,136,229,0.9);display:flex;align-items:center;justify-content:center;color:white;font-size:12px;font-weight:bold;">📍</div>',
+                            iconSize: [24, 24],
+                            iconAnchor: [12, 12]
                         });
                         L.marker([userLat, userLon], { icon: userIcon })
                             .addTo(map)
-                            .bindPopup('<b>📍 Your Current Location</b>')
+                            .bindPopup('<b>📍 ' + areaName + '</b><br><span style="font-size:12px;color:#555;">Searching tourist attractions around here</span>')
                             .openPopup();
                     }
                     
@@ -408,10 +527,13 @@ public class NearbyView extends HorizontalLayout implements BeforeEnterObserver 
                         marker.bindPopup(popupHtml);
                     });
                     
-                    // Fit bounds if multiple places
-                    if (places.length > 1 && userLat === null) {
-                        var group = new L.featureGroup(Object.values(window.travelsphereMarkers));
-                        map.fitBounds(group.getBounds().pad(0.15));
+                    // Fit bounds to include user and nearby places
+                    if (places.length > 0 && userLat !== null) {
+                        var bounds = L.latLngBounds([ [userLat, userLon] ]);
+                        places.slice(0, 8).forEach(function(p) {
+                            bounds.extend([p.lat, p.lon]);
+                        });
+                        map.fitBounds(bounds.pad(0.2));
                     }
                 }
                 
@@ -424,7 +546,7 @@ public class NearbyView extends HorizontalLayout implements BeforeEnterObserver 
                     setTimeout(renderMap, 100);
                 }
             })();
-        """, userLatStr, userLonStr, placesJsArray.toString());
+        """, userLatStr, userLonStr, areaNameEscaped, placesJsArray.toString());
 
         UI.getCurrent().getPage().executeJs(initScript);
     }

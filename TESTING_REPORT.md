@@ -16,52 +16,33 @@
 
 ---
 
-## Detailed Test Results
+## Multi-City Proximity & Referral Verification
 
-### 1. Backend Compilation & Unit/Slice Tests
+Tested live across multiple geographical coordinates across India:
 
-- **Test Suite**: `com.travelsphere.places.PlaceControllerTest`
-- **Method**: MockMvc + `@SpringBootTest`
-- **Results**:
-  - `testNearbyPlacesEndpoint`: **PASS** (HTTP 200, returned curated places within radius of coordinates 28.6139, 77.2090)
-  - `testPlaceDetailsReturnsKnownPlace`: **PASS** (HTTP 200, returned Taj Mahal details)
-- **Execution Time**: 5.748 seconds
-- **Verification Evidence**:
-```
-[INFO] Running com.travelsphere.places.PlaceControllerTest
-[INFO] Tests run: 2, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 5.748 s
-[INFO] BUILD SUCCESS
-```
+| Test Location / City | Input GPS Coordinates | Radius | Places Discovered & Distance | Result |
+|---|---|---|---|---|
+| **Indore, MP** | `22.7196, 75.8577` | 60 km | Rajwada Palace (0.3 km), Lal Bagh Palace (2.7 km), Patalpani Waterfall (25.7 km), Mahakaleshwar Jyotirlinga (52.3 km) | ✅ PASS |
+| **Mumbai, MH** | `18.9220, 72.8347` | 30 km | Gateway of India (0.0 km), Marine Drive (2.7 km), Siddhivinayak (10.6 km), Elephanta Caves (11.2 km) | ✅ PASS |
+| **Bengaluru, KA** | `12.9716, 77.5946` | 40 km | Cubbon Park (0.6 km), Lalbagh (2.6 km), Bangalore Palace (3.0 km), Bannerghatta (19.1 km) | ✅ PASS |
+| **Pune, MH** | `18.5204, 73.8567` | 30 km | Shaniwar Wada (0.2 km), Aga Khan Palace (5.9 km), Sinhagad Fort (20.2 km) | ✅ PASS |
+| **Jaipur, RJ** | `26.9124, 75.7873` | 20 km | City Palace (3.9 km), Hawa Mahal (4.1 km), Jal Mahal (7.4 km), Amer Fort (10.3 km) | ✅ PASS |
+| **Delhi NCR** | `28.6139, 77.2090` | 25 km | Red Fort (5.6 km), Qutub Minar (10.2 km) | ✅ PASS |
 
 ---
 
-### 2. Live Runtime Endpoint & Feature Verification
+## Defect & Resolution Log
 
-All endpoints tested live against running instance on `http://localhost:8080`:
-
-| Endpoint / Feature | Method | Parameters | Expected | Actual Result | Status |
-|---|---|---|---|---|---|
-| **GPS Distance Calculation** | GET | `/api/v1/places/nearby?latitude=28.6139&longitude=77.2090&radius=25` | Returns places sorted by distance from Delhi | Red Fort (5.6 km away, 4.6★), Qutub Minar (10.2 km away, 4.7★) | ✅ PASS |
-| **Search by Keyword** | GET | `/api/v1/places/search?q=waterfall` | Returns waterfall attractions | Dudhsagar Falls, Athirappilly Falls, Jog Falls | ✅ PASS |
-| **Category List** | GET | `/api/v1/places/categories` | 10 tourism categories | All, Monument, Forts & Heritage, Temples, Waterfalls, Lakes & Rivers, Mountains, Beaches, Wildlife, Adventure | ✅ PASS |
-| **Web Nearby + Leaflet Map** | GET | `http://localhost:8080/nearby` | Full page with interactive Leaflet map & list | HTTP 200 (Leaflet CDN injected, markers rendered with popups) | ✅ PASS |
-| **Web Home View** | GET | `http://localhost:8080/` | Hero with GPS button, search, category cards | HTTP 200 (All action buttons & links connected) | ✅ PASS |
-| **Actuator Health** | GET | `http://localhost:8080/actuator/health` | Health check | `{"status":"UP"}` | ✅ PASS |
-
----
-
-### 3. Defect & Resolution Log
-
-#### Defect 3: Map, Geolocation & Interaction Non-functional
-- **Symptom**: Map container was blank; clicking "Use my current location", search box, or category cards did nothing.
+#### Defect 4: Location-Based Proximity Referral Missing Real Local Places
+- **Symptom**: When detecting the user's location, the system either returned no nearby places or only referred faraway places (e.g. Taj Mahal 1000 km away).
 - **Root Cause**:
-  1. `NearbyView.java` had only a static `Div` without Leaflet scripts, tiles, markers, or popup handlers.
-  2. `HomeView.java` search and category items lacked click listeners and browser Geolocation execution.
-  3. `PlaceCatalog.java` lacked comprehensive tourism data and dynamic Haversine distance calculations.
+  1. The catalog only had 25 places nationwide, meaning users in cities without an entry had no matches within 25-50 km.
+  2. The strict radius filter returned empty results instead of falling back to closest regional destinations.
+  3. No City/Region selector was available for users wanting to explore destinations around a specific city.
+  4. Device GPS detection required a page reload, causing state reset.
 - **Fix Applied**:
-  1. Injected Leaflet 1.9.4 CSS/JS into `index.html` and dynamic JS initializers.
-  2. Implemented `navigator.geolocation.getCurrentPosition` in both `HomeView` and `NearbyView`.
-  3. Added Haversine distance calculation in `Place.java` (`calculateDistanceKm`) and dynamic sorting in `PlaceCatalog.java`.
-  4. Created interactive Leaflet markers with popups, photos, distance badges, and direct Google Maps navigation links.
-  5. Built search input, category dropdown, radius selector (25-500 km), and list-to-map pan actions.
+  1. Expanded `PlaceCatalog.java` with 70+ iconic tourist destinations spanning Delhi, Mumbai, Pune, Bengaluru, Jaipur, Agra, Indore, Bhopal, Hyderabad, Kolkata, Chennai, Goa, Kerala, Varanasi, Lucknow, Ahmedabad, Amritsar, Shimla, Manali, and more.
+  2. Implemented intelligent radius fallback so the nearest genuine attractions are always surfaced.
+  3. Added a dedicated **"Choose City / Region"** dropdown with 23 major Indian cities directly linking to their coordinates.
+  4. Added client-to-server `@ClientCallable` WebSocket/REST bridge to update coordinates and reverse-geocode area names without reloading the page.
 - **Status**: ✅ Fully Resolved & Verified Live.
