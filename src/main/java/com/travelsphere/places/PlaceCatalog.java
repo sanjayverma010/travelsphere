@@ -6,7 +6,7 @@ import java.util.List;
 public final class PlaceCatalog {
     private PlaceCatalog() {}
 
-    private static final List<Place> ALL_PLACES = List.of(
+    private static final List<Place> ALL_PLACES = new java.util.concurrent.CopyOnWriteArrayList<>(List.of(
             // ==================== DELHI NCR ====================
             new Place("india-gate", "India Gate", "Monument",
                     "Iconic 42-metre war memorial arch standing on the ceremonial axis of Kartavya Path.",
@@ -446,7 +446,7 @@ public final class PlaceCatalog {
                     "Leh, Ladakh",
                     "https://images.unsplash.com/photo-1587474260584-136574528ed5?auto=format&fit=crop&w=1200&q=85",
                     34.1526, 77.5771, 4.8)
-    );
+    ));
 
     public static List<Place> all() {
         return ALL_PLACES;
@@ -517,5 +517,21 @@ public final class PlaceCatalog {
                         a.rating() != null ? a.rating() : 0
                 ))
                 .toList();
+    }
+
+    public static Place addPlace(Place place) {
+        ALL_PLACES.removeIf(p -> p.id().equalsIgnoreCase(place.id()));
+        ALL_PLACES.add(place);
+        return place;
+    }
+
+    public static Place updatePlace(String id, Place updated) {
+        boolean removed = ALL_PLACES.removeIf(p -> p.id().equalsIgnoreCase(id));
+        ALL_PLACES.add(updated);
+        return updated;
+    }
+
+    public static boolean deletePlace(String id) {
+        return ALL_PLACES.removeIf(p -> p.id().equalsIgnoreCase(id));
     }
 }
