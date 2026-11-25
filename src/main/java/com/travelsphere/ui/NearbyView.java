@@ -1,7 +1,11 @@
 package com.travelsphere.ui;
 
+import com.travelsphere.config.SpringContextBridge;
+import com.travelsphere.favourites.FavouriteService;
+import com.travelsphere.favourites.dto.AddFavouriteRequest;
 import com.travelsphere.places.Place;
 import com.travelsphere.places.PlaceCatalog;
+import com.travelsphere.user.dto.UserDto;
 import com.vaadin.flow.component.ClientCallable;
 import com.vaadin.flow.component.UI;
 import com.vaadin.flow.component.button.Button;
@@ -20,6 +24,7 @@ import com.vaadin.flow.router.BeforeEnterEvent;
 import com.vaadin.flow.router.BeforeEnterObserver;
 import com.vaadin.flow.router.PageTitle;
 import com.vaadin.flow.router.Route;
+import com.vaadin.flow.server.VaadinSession;
 
 import java.util.HashMap;
 import java.util.List;
@@ -198,17 +203,21 @@ public class NearbyView extends HorizontalLayout implements BeforeEnterObserver 
 
         radiusFilter = new ComboBox<>();
         radiusFilter.setItems(
-                "Within 25 km",
-                "Within 50 km",
-                "Within 100 km",
+                "Within 10 km (Local Spots & Gems)",
+                "Within 25 km (City & Suburbs)",
+                "Within 50 km (Short Day Trip)",
+                "Within 100 km (Regional)",
                 "Within 250 km",
                 "Any distance"
         );
-        radiusFilter.setValue("Within 100 km");
+        radiusFilter.setValue("Within 50 km (Short Day Trip)");
+        currentRadiusKm = 50.0;
         radiusFilter.addValueChangeListener(e -> {
             String val = e.getValue();
             if (val == null || val.startsWith("Any")) {
                 currentRadiusKm = 20000.0;
+            } else if (val.contains("10 km")) {
+                currentRadiusKm = 10.0;
             } else if (val.contains("25 km")) {
                 currentRadiusKm = 25.0;
             } else if (val.contains("50 km")) {
@@ -220,7 +229,7 @@ public class NearbyView extends HorizontalLayout implements BeforeEnterObserver 
             }
             refreshPlaces();
         });
-        radiusFilter.setWidth("25%");
+        radiusFilter.setWidth("28%");
 
         filterRow.add(searchField, categoryFilter, radiusFilter);
 
@@ -377,6 +386,17 @@ public class NearbyView extends HorizontalLayout implements BeforeEnterObserver 
         catBadge.addClassName("category-badge-tag");
         topTags.add(catBadge);
 
+        if (isScenicHiddenGem(place)) {
+            Span gemBadge = new Span("✨ Hidden Gem / Scenic Spot");
+            gemBadge.getStyle().set("background", "#fff3cd")
+                    .set("color", "#856404")
+                    .set("font-size", "11px")
+                    .set("font-weight", "600")
+                    .set("padding", "2px 8px")
+                    .set("border-radius", "10px");
+            topTags.add(gemBadge);
+        }
+
         if (place.distanceKm() != null) {
             Span distBadge = new Span("📍 " + place.distanceKm() + " km away");
             distBadge.addClassName("distance-badge");
@@ -403,6 +423,17 @@ public class NearbyView extends HorizontalLayout implements BeforeEnterObserver 
         viewOnMapBtn.addThemeVariants(ButtonVariant.LUMO_SMALL, ButtonVariant.LUMO_TERTIARY);
         viewOnMapBtn.addClickListener(e -> focusMapOnPlace(place));
 
+        Button favBtn = new Button("Save", VaadinIcon.HEART.create(), e -> {
+            FavouriteService favService = SpringContextBridge.getBean(FavouriteService.class);
+            if (favService != null) {
+                UserDto currentUser = (UserDto) VaadinSession.getCurrent().getAttribute("currentUser");
+                String email = currentUser != null ? currentUser.getEmail() : "tourist@travelsphere.com";
+                favService.addFavourite(email, place.id());
+                Notification.show("❤️ Saved " + place.name() + " to favourites!", 2500, Notification.Position.TOP_CENTER);
+            }
+        });
+        favBtn.addThemeVariants(ButtonVariant.LUMO_SMALL, ButtonVariant.LUMO_TERTIARY);
+
         Anchor directionsLink = new Anchor(
                 String.format("https://www.google.com/maps/dir/?api=1&destination=%f,%f", place.latitude(), place.longitude()),
                 "Directions ↗"
@@ -413,13 +444,23 @@ public class NearbyView extends HorizontalLayout implements BeforeEnterObserver 
                 .set("color", "var(--travelsphere-green)")
                 .set("text-decoration", "none");
 
-        footer.add(rating, viewOnMapBtn, directionsLink);
+        footer.add(rating, viewOnMapBtn, favBtn, directionsLink);
 
         details.add(topTags, title, loc, desc, footer);
         card.add(img, details);
 
         card.addClickListener(e -> focusMapOnPlace(place));
         return card;
+    }
+
+    private boolean isScenicHiddenGem(Place p) {
+        String text = (p.name() + " " + p.category() + " " + p.description()).toLowerCase();
+        return text.contains("hidden") || text.contains("secret") || text.contains("baoli")
+                || text.contains("stepwell") || text.contains("waterfall") || text.contains("falls")
+                || text.contains("caves") || text.contains("gorge") || text.contains("kund")
+                || text.contains("valley") || text.contains("ridge") || text.contains("viewpoint")
+                || text.contains("springs") || text.contains("sanctuary") || text.contains("lake")
+                || text.contains("dam") || text.contains("ruins") || text.contains("cove");
     }
 
     private void focusMapOnPlace(Place place) {
