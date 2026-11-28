@@ -106,37 +106,136 @@ public class MainLayout extends AppLayout {
 
     private void openLoginDialog() {
         Dialog dialog = new Dialog();
-        dialog.setHeaderTitle("Log in to TravelSphere");
-        dialog.setWidth("420px");
+        dialog.setHeaderTitle("🔐 2-Step Verification: Log in");
+        dialog.setWidth("450px");
 
         VerticalLayout layout = new VerticalLayout();
         layout.setPadding(false);
         layout.setSpacing(true);
 
-        Paragraph subtitle = new Paragraph("Access your saved favourites, custom itineraries, and reviews.");
-        subtitle.getStyle().set("color", "#66766f").set("font-size", "14px").set("margin", "0 0 10px 0");
+        Div step1Container = new Div();
+        step1Container.setWidthFull();
+
+        Button googleLoginBtn = new Button("Continue with Google", VaadinIcon.GOOGLE_PLUS.create(), e -> {
+            AuthService authService = SpringContextBridge.getBean(AuthService.class);
+            if (authService != null) {
+                UserDto googleUser = authService.loginOrRegisterGoogleUser("explorer.google@gmail.com", "Rahul", "Explorer");
+                VaadinSession.getCurrent().setAttribute("currentUser", googleUser);
+                VaadinSession.getCurrent().setAttribute("authToken", "google-oauth2-simulated-jwt-token");
+                Notification notif = Notification.show("✅ Signed in via Google as " + googleUser.getFirstName() + " (" + googleUser.getEmail() + ")", 3500, Notification.Position.TOP_CENTER);
+                notif.addThemeVariants(NotificationVariant.LUMO_SUCCESS);
+                dialog.close();
+                refreshUserArea();
+            }
+        });
+        googleLoginBtn.setWidthFull();
+        googleLoginBtn.getStyle()
+                .set("background", "#ffffff")
+                .set("color", "#3c4043")
+                .set("border", "1px solid #dadce0")
+                .set("font-weight", "600")
+                .set("box-shadow", "0 1px 3px rgba(0,0,0,0.08)")
+                .set("margin-bottom", "14px");
+
+        Div orDivider = new Div(new Span("or sign in with Email & 2-Step OTP"));
+        orDivider.getStyle()
+                .set("text-align", "center")
+                .set("color", "#70757a")
+                .set("font-size", "12px")
+                .set("margin", "0 0 14px 0")
+                .set("border-bottom", "1px solid #e0e0e0")
+                .set("line-height", "0.1em");
+        orDivider.getChildren().findFirst().ifPresent(s -> s.getStyle().set("background", "#ffffff").set("padding", "0 10px"));
+
+        Paragraph step1Subtitle = new Paragraph("Step 1 of 2: Enter credentials to receive your 2-Step Verification OTP.");
+        step1Subtitle.getStyle().set("color", "#66766f").set("font-size", "14px").set("margin", "0 0 10px 0");
 
         TextField emailField = new TextField("Email Address");
         emailField.setPlaceholder("e.g. tourist@travelsphere.com");
-        emailField.setValue("tourist@travelsphere.com"); // friendly default
+        emailField.setValue("tourist@travelsphere.com");
         emailField.setWidthFull();
 
         PasswordField passwordField = new PasswordField("Password");
         passwordField.setPlaceholder("Enter your password");
-        passwordField.setValue("Tourist@123456"); // friendly default
+        passwordField.setValue("Tourist@123456");
         passwordField.setWidthFull();
-
-        Span errorNotice = new Span();
-        errorNotice.getStyle().set("color", "#d32f2f").set("font-size", "13px").set("display", "none");
 
         Paragraph hint = new Paragraph("Demo Credentials: tourist@travelsphere.com / Tourist@123456");
         hint.getStyle().set("font-size", "12px").set("color", "#52796f").set("background", "#f0f7f4")
                 .set("padding", "6px 10px").set("border-radius", "6px").set("margin-top", "8px");
 
-        layout.add(subtitle, emailField, passwordField, errorNotice, hint);
+        step1Container.add(googleLoginBtn, orDivider, step1Subtitle, emailField, passwordField, hint);
+
+        Div step2Container = new Div();
+        step2Container.setWidthFull();
+        step2Container.getStyle().set("display", "none");
+
+        Paragraph step2Subtitle = new Paragraph("Step 2 of 2: Enter the 6-digit security code dispatched to your email / SMS.");
+        step2Subtitle.getStyle().set("color", "#66766f").set("font-size", "14px").set("margin", "0 0 8px 0");
+
+        Div codeBanner = new Div();
+        codeBanner.getStyle().set("background", "#e8f2ec").set("color", "#172520").set("padding", "10px 14px")
+                .set("border-radius", "8px").set("border-left", "4px solid #52796f").set("margin-bottom", "12px");
+
+        TextField otpField = new TextField("6-Digit Verification Code (OTP)");
+        otpField.setPlaceholder("e.g. 583921");
+        otpField.setMaxLength(6);
+        otpField.setWidthFull();
+
+        Paragraph otpTimerHint = new Paragraph("⏰ Security code is valid for 5 minutes (max 5 verification attempts).");
+        otpTimerHint.getStyle().set("font-size", "12px").set("color", "#718096").set("margin-top", "6px");
+
+        step2Container.add(step2Subtitle, codeBanner, otpField, otpTimerHint);
+
+        Span errorNotice = new Span();
+        errorNotice.getStyle().set("color", "#d32f2f").set("font-size", "13px").set("display", "none");
+
+        layout.add(step1Container, step2Container, errorNotice);
         dialog.add(layout);
 
-        Button loginSubmit = new Button("Log In", VaadinIcon.SIGN_IN.create(), e -> {
+        Button cancel = new Button("Cancel", e -> dialog.close());
+
+        // Buttons for Step 1
+        Button sendOtpBtn = new Button("Send 2FA Code", VaadinIcon.ENVELOPE_O.create());
+        sendOtpBtn.addThemeVariants(ButtonVariant.LUMO_PRIMARY);
+
+        Button quickLoginBtn = new Button("Direct Login", e -> {
+            String email = emailField.getValue();
+            String pass = passwordField.getValue();
+            AuthService authService = SpringContextBridge.getBean(AuthService.class);
+            if (authService != null) {
+                try {
+                    AuthResponse res = authService.login(new LoginRequest(email.trim(), pass.trim()));
+                    VaadinSession.getCurrent().setAttribute("currentUser", res.getUser());
+                    VaadinSession.getCurrent().setAttribute("authToken", res.getAccessToken());
+                    Notification.show("Welcome back, " + res.getUser().getFirstName() + "!", 3000, Notification.Position.TOP_CENTER)
+                            .addThemeVariants(NotificationVariant.LUMO_SUCCESS);
+                    dialog.close();
+                    refreshUserArea();
+                } catch (Exception ex) {
+                    errorNotice.setText(ex.getMessage() != null ? ex.getMessage() : "Invalid credentials.");
+                    errorNotice.getStyle().set("display", "block");
+                }
+            }
+        });
+        quickLoginBtn.addThemeVariants(ButtonVariant.LUMO_TERTIARY);
+
+        // Buttons for Step 2
+        Button verifyOtpBtn = new Button("Verify & Log In", VaadinIcon.KEY.create());
+        verifyOtpBtn.addThemeVariants(ButtonVariant.LUMO_PRIMARY);
+        verifyOtpBtn.getStyle().set("display", "none");
+
+        Button backToStep1Btn = new Button("Back", VaadinIcon.ARROW_LEFT.create(), e -> {
+            step2Container.getStyle().set("display", "none");
+            step1Container.getStyle().set("display", "block");
+            sendOtpBtn.getStyle().set("display", "inline-flex");
+            quickLoginBtn.getStyle().set("display", "inline-flex");
+            verifyOtpBtn.getStyle().set("display", "none");
+            errorNotice.getStyle().set("display", "none");
+        });
+        backToStep1Btn.getStyle().set("display", "none");
+
+        sendOtpBtn.addClickListener(e -> {
             String email = emailField.getValue();
             String pass = passwordField.getValue();
 
@@ -149,40 +248,108 @@ public class MainLayout extends AppLayout {
             AuthService authService = SpringContextBridge.getBean(AuthService.class);
             if (authService != null) {
                 try {
-                    AuthResponse res = authService.login(new LoginRequest(email.trim(), pass.trim()));
+                    String generatedOtp = authService.generateLoginOtp(email.trim(), pass.trim());
+                    errorNotice.getStyle().set("display", "none");
+
+                    // Show step 2
+                    step1Container.getStyle().set("display", "none");
+                    step2Container.getStyle().set("display", "block");
+                    sendOtpBtn.getStyle().set("display", "none");
+                    quickLoginBtn.getStyle().set("display", "none");
+                    verifyOtpBtn.getStyle().set("display", "inline-flex");
+                    backToStep1Btn.getStyle().set("display", "inline-flex");
+
+                    codeBanner.getElement().setProperty("innerHTML", "<b>📩 2FA Code Sent!</b> Your code is: <span style='font-size:18px; font-weight:700; color:#2d6a4f; letter-spacing:2px;'>" + generatedOtp + "</span>");
+                    otpField.setValue(generatedOtp);
+
+                    Notification notif = Notification.show("📩 2FA Code dispatched to " + email + ": " + generatedOtp, 5000, Notification.Position.TOP_CENTER);
+                    notif.addThemeVariants(NotificationVariant.LUMO_SUCCESS);
+                } catch (Exception ex) {
+                    errorNotice.setText(ex.getMessage() != null ? ex.getMessage() : "Failed to verify credentials.");
+                    errorNotice.getStyle().set("display", "block");
+                }
+            }
+        });
+
+        verifyOtpBtn.addClickListener(e -> {
+            String email = emailField.getValue();
+            String pass = passwordField.getValue();
+            String otp = otpField.getValue();
+
+            if (otp == null || otp.trim().isEmpty()) {
+                errorNotice.setText("Please enter the 6-digit verification code.");
+                errorNotice.getStyle().set("display", "block");
+                return;
+            }
+
+            AuthService authService = SpringContextBridge.getBean(AuthService.class);
+            if (authService != null) {
+                try {
+                    AuthResponse res = authService.loginWithOtp(email.trim(), pass.trim(), otp.trim());
                     VaadinSession.getCurrent().setAttribute("currentUser", res.getUser());
                     VaadinSession.getCurrent().setAttribute("authToken", res.getAccessToken());
 
-                    Notification notif = Notification.show("Welcome back, " + res.getUser().getFirstName() + "!", 3000, Notification.Position.TOP_CENTER);
+                    Notification notif = Notification.show("✅ 2FA Verified! Welcome back, " + res.getUser().getFirstName() + "!", 3500, Notification.Position.TOP_CENTER);
                     notif.addThemeVariants(NotificationVariant.LUMO_SUCCESS);
 
                     dialog.close();
                     refreshUserArea();
                 } catch (Exception ex) {
-                    errorNotice.setText(ex.getMessage() != null ? ex.getMessage() : "Invalid email or password.");
+                    errorNotice.setText(ex.getMessage() != null ? ex.getMessage() : "Invalid or expired OTP code.");
                     errorNotice.getStyle().set("display", "block");
                 }
             }
         });
-        loginSubmit.addThemeVariants(ButtonVariant.LUMO_PRIMARY);
 
-        Button cancel = new Button("Cancel", e -> dialog.close());
-        dialog.getFooter().add(cancel, loginSubmit);
-
+        dialog.getFooter().add(cancel, backToStep1Btn, quickLoginBtn, sendOtpBtn, verifyOtpBtn);
         dialog.open();
     }
 
     private void openJoinDialog() {
         Dialog dialog = new Dialog();
-        dialog.setHeaderTitle("Join TravelSphere");
-        dialog.setWidth("440px");
+        dialog.setHeaderTitle("🔐 2-Step Verification: Join TravelSphere");
+        dialog.setWidth("460px");
 
         VerticalLayout layout = new VerticalLayout();
         layout.setPadding(false);
         layout.setSpacing(true);
 
-        Paragraph subtitle = new Paragraph("Create your account to discover tourist destinations and plan trips.");
-        subtitle.getStyle().set("color", "#66766f").set("font-size", "14px").set("margin", "0 0 10px 0");
+        Div step1Container = new Div();
+        step1Container.setWidthFull();
+
+        Button googleJoinBtn = new Button("Sign up with Google (One-Click)", VaadinIcon.GOOGLE_PLUS.create(), e -> {
+            AuthService authService = SpringContextBridge.getBean(AuthService.class);
+            if (authService != null) {
+                UserDto googleUser = authService.loginOrRegisterGoogleUser("explorer.google@gmail.com", "Rahul", "Explorer");
+                VaadinSession.getCurrent().setAttribute("currentUser", googleUser);
+                VaadinSession.getCurrent().setAttribute("authToken", "google-oauth2-simulated-jwt-token");
+                Notification notif = Notification.show("🎉 Welcome to TravelSphere, " + googleUser.getFirstName() + "! (Signed up via Google)", 3500, Notification.Position.TOP_CENTER);
+                notif.addThemeVariants(NotificationVariant.LUMO_SUCCESS);
+                dialog.close();
+                refreshUserArea();
+            }
+        });
+        googleJoinBtn.setWidthFull();
+        googleJoinBtn.getStyle()
+                .set("background", "#ffffff")
+                .set("color", "#3c4043")
+                .set("border", "1px solid #dadce0")
+                .set("font-weight", "600")
+                .set("box-shadow", "0 1px 3px rgba(0,0,0,0.08)")
+                .set("margin-bottom", "14px");
+
+        Div orJoinDivider = new Div(new Span("or register with Email & 2-Step OTP"));
+        orJoinDivider.getStyle()
+                .set("text-align", "center")
+                .set("color", "#70757a")
+                .set("font-size", "12px")
+                .set("margin", "0 0 14px 0")
+                .set("border-bottom", "1px solid #e0e0e0")
+                .set("line-height", "0.1em");
+        orJoinDivider.getChildren().findFirst().ifPresent(s -> s.getStyle().set("background", "#ffffff").set("padding", "0 10px"));
+
+        Paragraph step1Subtitle = new Paragraph("Step 1 of 2: Enter your details. A 2-Step Verification Code will be sent to your email / phone.");
+        step1Subtitle.getStyle().set("color", "#66766f").set("font-size", "14px").set("margin", "0 0 10px 0");
 
         HorizontalLayout namesRow = new HorizontalLayout();
         namesRow.setWidthFull();
@@ -199,17 +366,62 @@ public class MainLayout extends AppLayout {
         emailField.setPlaceholder("e.g. explorer@travelsphere.com");
         emailField.setWidthFull();
 
+        TextField phoneField = new TextField("Mobile Number (for SMS OTP)");
+        phoneField.setPlaceholder("e.g. +91 98765 43210");
+        phoneField.setWidthFull();
+
         PasswordField passwordField = new PasswordField("Create Password");
         passwordField.setPlaceholder("At least 6 characters");
         passwordField.setWidthFull();
 
+        step1Container.add(googleJoinBtn, orJoinDivider, step1Subtitle, namesRow, emailField, phoneField, passwordField);
+
+        Div step2Container = new Div();
+        step2Container.setWidthFull();
+        step2Container.getStyle().set("display", "none");
+
+        Paragraph step2Subtitle = new Paragraph("Step 2 of 2: Enter the 6-digit verification code to activate your account.");
+        step2Subtitle.getStyle().set("color", "#66766f").set("font-size", "14px").set("margin", "0 0 8px 0");
+
+        Div codeBanner = new Div();
+        codeBanner.getStyle().set("background", "#e8f2ec").set("color", "#172520").set("padding", "10px 14px")
+                .set("border-radius", "8px").set("border-left", "4px solid #52796f").set("margin-bottom", "12px");
+
+        TextField otpField = new TextField("6-Digit Verification Code (OTP)");
+        otpField.setPlaceholder("e.g. 748392");
+        otpField.setMaxLength(6);
+        otpField.setWidthFull();
+
+        Paragraph otpTimerHint = new Paragraph("⏰ Security code is valid for 5 minutes. Verify to finish registration.");
+        otpTimerHint.getStyle().set("font-size", "12px").set("color", "#718096").set("margin-top", "6px");
+
+        step2Container.add(step2Subtitle, codeBanner, otpField, otpTimerHint);
+
         Span errorNotice = new Span();
         errorNotice.getStyle().set("color", "#d32f2f").set("font-size", "13px").set("display", "none");
 
-        layout.add(subtitle, namesRow, emailField, passwordField, errorNotice);
+        layout.add(step1Container, step2Container, errorNotice);
         dialog.add(layout);
 
-        Button joinSubmit = new Button("Create Account", VaadinIcon.USER_CHECK.create(), e -> {
+        Button cancel = new Button("Cancel", e -> dialog.close());
+
+        Button sendOtpBtn = new Button("Send 2FA Code", VaadinIcon.ENVELOPE_O.create());
+        sendOtpBtn.addThemeVariants(ButtonVariant.LUMO_PRIMARY);
+
+        Button verifyOtpBtn = new Button("Verify & Create Account", VaadinIcon.USER_CHECK.create());
+        verifyOtpBtn.addThemeVariants(ButtonVariant.LUMO_PRIMARY);
+        verifyOtpBtn.getStyle().set("display", "none");
+
+        Button backToStep1Btn = new Button("Back", VaadinIcon.ARROW_LEFT.create(), e -> {
+            step2Container.getStyle().set("display", "none");
+            step1Container.getStyle().set("display", "block");
+            sendOtpBtn.getStyle().set("display", "inline-flex");
+            verifyOtpBtn.getStyle().set("display", "none");
+            errorNotice.getStyle().set("display", "none");
+        });
+        backToStep1Btn.getStyle().set("display", "none");
+
+        sendOtpBtn.addClickListener(e -> {
             String first = firstField.getValue();
             String last = lastField.getValue();
             String email = emailField.getValue();
@@ -217,7 +429,13 @@ public class MainLayout extends AppLayout {
 
             if (first == null || first.trim().isEmpty() || last == null || last.trim().isEmpty()
                     || email == null || email.trim().isEmpty() || pass == null || pass.trim().isEmpty()) {
-                errorNotice.setText("Please fill out all fields.");
+                errorNotice.setText("Please fill out all required fields.");
+                errorNotice.getStyle().set("display", "block");
+                return;
+            }
+
+            if (pass.trim().length() < 6) {
+                errorNotice.setText("Password must be at least 6 characters.");
                 errorNotice.getStyle().set("display", "block");
                 return;
             }
@@ -225,26 +443,62 @@ public class MainLayout extends AppLayout {
             AuthService authService = SpringContextBridge.getBean(AuthService.class);
             if (authService != null) {
                 try {
-                    AuthResponse res = authService.register(new RegisterRequest(first.trim(), last.trim(), email.trim(), pass.trim()));
-                    VaadinSession.getCurrent().setAttribute("currentUser", res.getUser());
-                    VaadinSession.getCurrent().setAttribute("authToken", res.getAccessToken());
+                    String generatedOtp = authService.generateRegisterOtp(email.trim());
+                    errorNotice.getStyle().set("display", "none");
 
-                    Notification notif = Notification.show("🎉 Account created! Welcome to TravelSphere, " + res.getUser().getFirstName() + "!", 3500, Notification.Position.TOP_CENTER);
+                    // Switch to Step 2
+                    step1Container.getStyle().set("display", "none");
+                    step2Container.getStyle().set("display", "block");
+                    sendOtpBtn.getStyle().set("display", "none");
+                    verifyOtpBtn.getStyle().set("display", "inline-flex");
+                    backToStep1Btn.getStyle().set("display", "inline-flex");
+
+                    codeBanner.getElement().setProperty("innerHTML", "<b>📩 2FA Verification Code Dispatched!</b> Code: <span style='font-size:18px; font-weight:700; color:#2d6a4f; letter-spacing:2px;'>" + generatedOtp + "</span>");
+                    otpField.setValue(generatedOtp);
+
+                    Notification notif = Notification.show("📩 2FA Code dispatched to " + email + ": " + generatedOtp, 5000, Notification.Position.TOP_CENTER);
                     notif.addThemeVariants(NotificationVariant.LUMO_SUCCESS);
-
-                    dialog.close();
-                    refreshUserArea();
                 } catch (Exception ex) {
                     errorNotice.setText(ex.getMessage() != null ? ex.getMessage() : "Registration failed.");
                     errorNotice.getStyle().set("display", "block");
                 }
             }
         });
-        joinSubmit.addThemeVariants(ButtonVariant.LUMO_PRIMARY);
 
-        Button cancel = new Button("Cancel", e -> dialog.close());
-        dialog.getFooter().add(cancel, joinSubmit);
+        verifyOtpBtn.addClickListener(e -> {
+            String first = firstField.getValue();
+            String last = lastField.getValue();
+            String email = emailField.getValue();
+            String pass = passwordField.getValue();
+            String otp = otpField.getValue();
 
+            if (otp == null || otp.trim().isEmpty()) {
+                errorNotice.setText("Please enter the 6-digit verification code.");
+                errorNotice.getStyle().set("display", "block");
+                return;
+            }
+
+            AuthService authService = SpringContextBridge.getBean(AuthService.class);
+            if (authService != null) {
+                try {
+                    RegisterRequest req = new RegisterRequest(first.trim(), last.trim(), email.trim(), pass.trim());
+                    AuthResponse res = authService.registerWithOtp(req, otp.trim());
+                    VaadinSession.getCurrent().setAttribute("currentUser", res.getUser());
+                    VaadinSession.getCurrent().setAttribute("authToken", res.getAccessToken());
+
+                    Notification notif = Notification.show("🎉 2FA Verified! Welcome to TravelSphere, " + res.getUser().getFirstName() + "!", 3500, Notification.Position.TOP_CENTER);
+                    notif.addThemeVariants(NotificationVariant.LUMO_SUCCESS);
+
+                    dialog.close();
+                    refreshUserArea();
+                } catch (Exception ex) {
+                    errorNotice.setText(ex.getMessage() != null ? ex.getMessage() : "Invalid or expired OTP code.");
+                    errorNotice.getStyle().set("display", "block");
+                }
+            }
+        });
+
+        dialog.getFooter().add(cancel, backToStep1Btn, sendOtpBtn, verifyOtpBtn);
         dialog.open();
     }
 

@@ -143,6 +143,26 @@ if ($res.Json -and $res.Json.data -and $res.Json.data.accessToken) {
 }
 Record-Test "Auth Login Valid Credentials" "/api/v1/auth/login" "POST" "Positive" 200 $res.StatusCode ($res.StatusCode -eq 200 -and $token -ne $null) "JWT token received successfully"
 
+# 8a. 2FA - Send Login OTP (Positive)
+$res = Invoke-Api -Uri "$BaseUrl/api/v1/auth/otp/send-login" -Method "POST" -Body $goodLogin
+Record-Test "2FA Send Login OTP" "/api/v1/auth/otp/send-login" "POST" "Positive" 200 $res.StatusCode ($res.StatusCode -eq 200 -and $res.Json.success -eq $true) "2FA verification code dispatched"
+
+# 8b. 2FA - Send Register OTP (Positive)
+$newOtpEmail = "otp_tester_$rand@travelsphere.test"
+$res = Invoke-Api -Uri "$BaseUrl/api/v1/auth/otp/send-register?email=$newOtpEmail" -Method "POST"
+Record-Test "2FA Send Register OTP" "/api/v1/auth/otp/send-register" "POST" "Positive" 200 $res.StatusCode ($res.StatusCode -eq 200 -and $res.Json.success -eq $true) "2FA registration code dispatched"
+
+# 8c. 2FA - Verify Login Invalid OTP (Negative: Wrong Code)
+$badOtpLogin = @{ email = $testEmail; password = $testPassword; otp = "000000" }
+$res = Invoke-Api -Uri "$BaseUrl/api/v1/auth/otp/login-verify" -Method "POST" -Body $badOtpLogin
+Record-Test "2FA Login Invalid OTP" "/api/v1/auth/otp/login-verify" "POST" "Negative" 401 $res.StatusCode ($res.StatusCode -eq 401) "Rejected invalid 2FA code"
+
+# 8d. Google One-Click Auth (Positive)
+$googleEmail = "google_user_$rand@gmail.com"
+$googleUri = "$BaseUrl/api/v1/auth/google?email=$googleEmail" + [char]38 + "firstName=Google" + [char]38 + "lastName=User"
+$res = Invoke-Api -Uri $googleUri -Method "POST"
+Record-Test "Google One-Click Authentication" "/api/v1/auth/google" "POST" "Positive" 200 $res.StatusCode ($res.StatusCode -eq 200 -and $res.Json.data.accessToken -ne $null) "Google account authenticated with JWT"
+
 # Headers for authenticated requests
 $authHeaders = @{ Authorization = "Bearer $token" }
 

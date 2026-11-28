@@ -1,9 +1,7 @@
 package com.travelsphere.auth;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
-import com.travelsphere.auth.dto.LoginRequest;
-import com.travelsphere.auth.dto.RefreshTokenRequest;
-import com.travelsphere.auth.dto.RegisterRequest;
+import com.travelsphere.auth.dto.*;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -26,6 +24,9 @@ public class AuthControllerTest {
 
     @Autowired
     private ObjectMapper objectMapper;
+
+    @Autowired
+    private AuthService authService;
 
     @Test
     @DisplayName("Positive: Register new user returns 201 Created and JWT tokens")
@@ -146,5 +147,83 @@ public class AuthControllerTest {
                         .content(objectMapper.writeValueAsString(request)))
                 .andExpect(status().isUnauthorized())
                 .andExpect(jsonPath("$.success").value(false));
+    }
+
+    @Test
+    @DisplayName("Positive: 2FA Send Login OTP dispatches code successfully")
+    void testSendLoginOtpSuccess() throws Exception {
+        LoginRequest req = new LoginRequest("tourist@travelsphere.com", "Tourist@123456");
+        mockMvc.perform(post("/api/v1/auth/otp/send-login")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(req)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.success").value(true))
+                .andExpect(jsonPath("$.message", containsString("2FA verification code dispatched")));
+    }
+
+    @Test
+    @DisplayName("Positive: 2FA Login with correct OTP returns JWT tokens")
+    void testLoginWithOtpSuccess() throws Exception {
+        String email = "tourist@travelsphere.com";
+        String pass = "Tourist@123456";
+
+        // Generate OTP
+        String otp = authService.generateLoginOtp(email, pass);
+
+        OtpLoginRequest req = new OtpLoginRequest(email, pass, otp);
+        mockMvc.perform(post("/api/v1/auth/otp/login-verify")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(req)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.success").value(true))
+                .andExpect(jsonPath("$.data.accessToken", notNullValue()))
+                .andExpect(jsonPath("$.data.user.email").value(email));
+    }
+
+    @Test
+    @DisplayName("Negative: 2FA Login with invalid OTP returns 401 Unauthorized")
+    void testLoginWithInvalidOtp() throws Exception {
+        String email = "tourist@travelsphere.com";
+        String pass = "Tourist@123456";
+
+        authService.generateLoginOtp(email, pass);
+
+        OtpLoginRequest req = new OtpLoginRequest(email, pass, "000000"); // wrong OTP
+        mockMvc.perform(post("/api/v1/auth/otp/login-verify")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(req)))
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.success").value(false))
+                .andExpect(jsonPath("$.message", containsString("2-step verification")));
+    }
+
+    @Test
+    @DisplayName("Positive: 2FA Registration with OTP creates account successfully")
+    void testRegisterWithOtpSuccess() throws Exception {
+        String email = "otpuser" + System.currentTimeMillis() + "@travelsphere.com";
+        String otp = authService.generateRegisterOtp(email);
+
+        OtpRegisterRequest req = new OtpRegisterRequest("Dev", "Tester", email, "DevPass@123", otp);
+        mockMvc.perform(post("/api/v1/auth/otp/register-verify")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(req)))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.success").value(true))
+                .andExpect(jsonPath("$.data.accessToken", notNullValue()))
+                .andExpect(jsonPath("$.data.user.email").value(email));
+    }
+
+    @Test
+    @DisplayName("Positive: Google One-Click Auth registers/logs in and returns tokens")
+    void testGoogleAuthSuccess() throws Exception {
+        mockMvc.perform(post("/api/v1/auth/google")
+                        .param("email", "google.tester@gmail.com")
+                        .param("firstName", "Priya")
+                        .param("lastName", "Verma"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.success").value(true))
+                .andExpect(jsonPath("$.data.accessToken", notNullValue()))
+                .andExpect(jsonPath("$.data.user.email").value("google.tester@gmail.com"))
+                .andExpect(jsonPath("$.data.user.firstName").value("Priya"));
     }
 }

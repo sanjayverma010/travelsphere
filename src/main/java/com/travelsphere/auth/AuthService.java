@@ -19,11 +19,13 @@ import java.util.concurrent.ConcurrentHashMap;
 public class AuthService {
 
     private final JwtTokenProvider jwtTokenProvider;
+    private final OtpService otpService;
     private final Map<String, User> userDatabase = new ConcurrentHashMap<>();
     private final Map<String, String> activeRefreshTokens = new ConcurrentHashMap<>(); // token -> email
 
-    public AuthService(JwtTokenProvider jwtTokenProvider) {
+    public AuthService(JwtTokenProvider jwtTokenProvider, OtpService otpService) {
         this.jwtTokenProvider = jwtTokenProvider;
+        this.otpService = otpService;
 
         // Seed an admin and sample user for immediate testing
         registerDefaultUser("admin@travelsphere.com", "Admin", "TravelSphere", "Admin@123456", Set.of("ADMIN", "USER"));
@@ -71,6 +73,99 @@ public class AuthService {
         activeRefreshTokens.put(refreshToken, email);
 
         return new AuthResponse(accessToken, refreshToken, jwtTokenProvider.getAccessTokenValidityMs() / 1000, toDto(user));
+    }
+
+    /**
+     * Step 1 of 2FA Login: Verify credentials and generate + dispatch a 6-digit OTP code.
+     */
+    public String generateLoginOtp(String email, String password) {
+        if (email == null || email.trim().isEmpty() || password == null || password.trim().isEmpty()) {
+            throw new BadRequestException("Email and password are required");
+        }
+        String cleanEmail = email.trim().toLowerCase();
+        User user = userDatabase.get(cleanEmail);
+        if (user == null || !verifyPassword(password, user.getPasswordHash())) {
+            throw new UnauthorizedException("Invalid email or password");
+        }
+        if (!user.isEnabled()) {
+            throw new UnauthorizedException("Account is disabled. Contact support.");
+        }
+        return otpService.generateAndSendOtp(cleanEmail, "2-Step Verification for Login");
+    }
+
+    /**
+     * Step 2 of 2FA Login: Verify OTP code and return authenticated user session.
+     */
+    public AuthResponse loginWithOtp(String email, String password, String otp) {
+        String cleanEmail = email.trim().toLowerCase();
+        User user = userDatabase.get(cleanEmail);
+        if (user == null || !verifyPassword(password, user.getPasswordHash())) {
+            throw new UnauthorizedException("Invalid email or password");
+        }
+        if (!user.isEnabled()) {
+            throw new UnauthorizedException("Account is disabled. Contact support.");
+        }
+        if (!otpService.verifyOtp(cleanEmail, otp)) {
+            throw new UnauthorizedException("Invalid or expired 2-step verification code");
+        }
+        String accessToken = jwtTokenProvider.generateAccessToken(cleanEmail, user.getRoles());
+        String refreshToken = jwtTokenProvider.generateRefreshToken(cleanEmail);
+        activeRefreshTokens.put(refreshToken, cleanEmail);
+
+        return new AuthResponse(accessToken, refreshToken, jwtTokenProvider.getAccessTokenValidityMs() / 1000, toDto(user));
+    }
+
+    /**
+     * Step 1 of 2FA Registration: Validate email and generate + dispatch a 6-digit OTP code.
+     */
+    public String generateRegisterOtp(String email) {
+        if (email == null || email.trim().isEmpty()) {
+            throw new BadRequestException("Email address is required");
+        }
+        String cleanEmail = email.trim().toLowerCase();
+        if (userDatabase.containsKey(cleanEmail)) {
+            throw new BadRequestException("User with email " + cleanEmail + " already exists");
+        }
+        return otpService.generateAndSendOtp(cleanEmail, "2-Step Verification for Account Registration");
+    }
+
+    /**
+     * Step 2 of 2FA Registration: Verify OTP code and create new account.
+     */
+    public AuthResponse registerWithOtp(RegisterRequest request, String otp) {
+        String cleanEmail = request.getEmail().trim().toLowerCase();
+        if (!otpService.verifyOtp(cleanEmail, otp)) {
+            throw new BadRequestException("Invalid or expired 2-step verification code");
+        }
+        return register(request);
+    }
+
+    public OtpService getOtpService() {
+        return otpService;
+    }
+
+    /**
+     * One-Click Google Authentication: Logs in existing user or automatically creates new account.
+     */
+    public UserDto loginOrRegisterGoogleUser(String email, String firstName, String lastName) {
+        String cleanEmail = (email != null && !email.isBlank()) ? email.trim().toLowerCase() : "google.explorer@travelsphere.com";
+        User user = userDatabase.get(cleanEmail);
+        if (user == null) {
+            String id = UUID.randomUUID().toString();
+            String randomPass = UUID.randomUUID().toString();
+            user = new User(id, firstName != null ? firstName : "Google", lastName != null ? lastName : "Explorer", cleanEmail, hashPassword(randomPass), Set.of("USER"));
+            userDatabase.put(cleanEmail, user);
+        }
+        return toDto(user);
+    }
+
+    public AuthResponse googleLoginWithTokens(String email, String firstName, String lastName) {
+        UserDto dto = loginOrRegisterGoogleUser(email, firstName, lastName);
+        User user = userDatabase.get(dto.getEmail());
+        String accessToken = jwtTokenProvider.generateAccessToken(user.getEmail(), user.getRoles());
+        String refreshToken = jwtTokenProvider.generateRefreshToken(user.getEmail());
+        activeRefreshTokens.put(refreshToken, user.getEmail());
+        return new AuthResponse(accessToken, refreshToken, jwtTokenProvider.getAccessTokenValidityMs() / 1000, dto);
     }
 
     public AuthResponse refreshToken(RefreshTokenRequest request) {

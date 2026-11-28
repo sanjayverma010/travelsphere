@@ -95,10 +95,20 @@ public class HomeView extends VerticalLayout {
                             window.location.href = '/nearby?lat=' + pos.coords.latitude + '&lon=' + pos.coords.longitude;
                         },
                         function(err) {
-                            alert('Location permission was denied or unavailable. Showing all places.');
-                            window.location.href = '/nearby';
+                            fetch('https://get.geojs.io/v1/ip/geo.json')
+                                .then(function(r) { return r.json(); })
+                                .then(function(data) {
+                                    if (data && data.latitude && data.longitude) {
+                                        window.location.href = '/nearby?lat=' + data.latitude + '&lon=' + data.longitude;
+                                    } else {
+                                        window.location.href = '/nearby';
+                                    }
+                                })
+                                .catch(function() {
+                                    window.location.href = '/nearby';
+                                });
                         },
-                        { enableHighAccuracy: true, timeout: 8000 }
+                        { enableHighAccuracy: true, timeout: 7000 }
                     );
                 } else {
                     window.location.href = '/nearby';

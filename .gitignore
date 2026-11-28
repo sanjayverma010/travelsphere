@@ -1,11 +1,22 @@
 # Git ignore — TravelSphere
 
-# ===== Secrets =====
+# ===== Secrets & Sensitive Credentials =====
 .env
 .env.local
 .env.*.local
 *.pem
 *.key
+*.p12
+*.jks
+*.pfx
+*.crt
+id_rsa*
+credentials.json
+client_secret*.json
+service-account*.json
+application-secret*.properties
+application-secret*.yml
+secrets/
 
 # ===== Java / Maven =====
 target/

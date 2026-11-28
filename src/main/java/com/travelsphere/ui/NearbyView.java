@@ -44,13 +44,15 @@ public class NearbyView extends HorizontalLayout implements BeforeEnterObserver 
     private ComboBox<String> citySelector;
     private ComboBox<String> categoryFilter;
     private ComboBox<String> radiusFilter;
+    private Button hiddenGemsToggleBtn;
 
     private Double currentUserLat = null;
     private Double currentUserLon = null;
     private String currentAreaName = "Auto Detected";
-    private double currentRadiusKm = 150.0;
+    private double currentRadiusKm = 50.0;
     private String currentCategory = "All";
     private String currentSearch = "";
+    private boolean onlyHiddenGems = false;
 
     // Predefined popular cities with their precise GPS coordinates
     private static final Map<String, double[]> CITY_COORDINATES = new HashMap<>();
@@ -156,13 +158,69 @@ public class NearbyView extends HorizontalLayout implements BeforeEnterObserver 
 
         locationRow.add(gpsButton, citySelector);
 
+        // Quick City Selector Pills Bar
+        HorizontalLayout quickCitiesBar = new HorizontalLayout();
+        quickCitiesBar.setWidthFull();
+        quickCitiesBar.getStyle().set("gap", "6px").set("flex-wrap", "wrap").set("margin-bottom", "8px");
+
+        String[] popularPills = {"Delhi NCR", "Jaipur", "Agra", "Mumbai", "Pune", "Bengaluru", "Goa", "Rishikesh", "Manali", "Udaipur", "Varanasi", "Kolkata", "Hyderabad"};
+        for (String cityName : popularPills) {
+            Button pill = new Button("📍 " + cityName);
+            pill.addThemeVariants(ButtonVariant.LUMO_TERTIARY, ButtonVariant.LUMO_SMALL);
+            pill.getStyle()
+                    .set("background", "#eef5f1")
+                    .set("color", "#244d3d")
+                    .set("font-size", "12px")
+                    .set("font-weight", "500")
+                    .set("border-radius", "16px")
+                    .set("padding", "3px 10px")
+                    .set("cursor", "pointer")
+                    .set("border", "1px solid #d4e5dc");
+            pill.addClickListener(e -> {
+                for (Map.Entry<String, double[]> entry : CITY_COORDINATES.entrySet()) {
+                    if (entry.getKey().toLowerCase().contains(cityName.toLowerCase())) {
+                        citySelector.setValue(entry.getKey());
+                        setUserCoordinates(entry.getValue()[0], entry.getValue()[1], entry.getKey());
+                        Notification.show("📍 Showing destinations around " + entry.getKey(), 2000, Notification.Position.TOP_CENTER);
+                        break;
+                    }
+                }
+            });
+            quickCitiesBar.add(pill);
+        }
+
         // Status Badge Row
         HorizontalLayout statusRow = new HorizontalLayout();
         statusRow.setAlignItems(FlexComponent.Alignment.CENTER);
-        statusRow.getStyle().set("margin-bottom", "12px");
+        statusRow.getStyle().set("margin-bottom", "10px");
         locationStatusSpan.addClassName("distance-badge");
-        locationStatusSpan.getStyle().set("font-size", "13px").set("padding", "4px 10px");
+        locationStatusSpan.getStyle().set("font-size", "13px").set("padding", "5px 12px").set("background", "#edf2f7");
         statusRow.add(locationStatusSpan);
+
+        // Dedicated Offbeat & Hidden Gems Filter Bar
+        HorizontalLayout featureTogglesRow = new HorizontalLayout();
+        featureTogglesRow.setWidthFull();
+        featureTogglesRow.setAlignItems(FlexComponent.Alignment.CENTER);
+        featureTogglesRow.getStyle().set("gap", "10px").set("margin-bottom", "12px");
+
+        hiddenGemsToggleBtn = new Button("✨ Show Offbeat & Hidden Gems Only", VaadinIcon.DIAMOND.create());
+        hiddenGemsToggleBtn.addClickListener(e -> {
+            onlyHiddenGems = !onlyHiddenGems;
+            updateHiddenGemsBtnStyle();
+            refreshPlaces();
+        });
+        updateHiddenGemsBtnStyle();
+
+        Button allPlacesBtn = new Button("View All Nearby", VaadinIcon.GLOBE.create(), e -> {
+            onlyHiddenGems = false;
+            currentCategory = "All";
+            categoryFilter.setValue("All");
+            updateHiddenGemsBtnStyle();
+            refreshPlaces();
+        });
+        allPlacesBtn.addThemeVariants(ButtonVariant.LUMO_TERTIARY, ButtonVariant.LUMO_SMALL);
+
+        featureTogglesRow.add(hiddenGemsToggleBtn, allPlacesBtn);
 
         // Filter Controls Row
         HorizontalLayout filterRow = new HorizontalLayout();
@@ -179,11 +237,12 @@ public class NearbyView extends HorizontalLayout implements BeforeEnterObserver 
             currentSearch = e.getValue() != null ? e.getValue().trim() : "";
             refreshPlaces();
         });
-        searchField.setWidth("40%");
+        searchField.setWidth("38%");
 
         categoryFilter = new ComboBox<>();
         categoryFilter.setItems(
                 "All",
+                "✨ Hidden Gems & Offbeat",
                 "Monument",
                 "Forts & Heritage",
                 "Temples",
@@ -196,7 +255,15 @@ public class NearbyView extends HorizontalLayout implements BeforeEnterObserver 
         );
         categoryFilter.setValue("All");
         categoryFilter.addValueChangeListener(e -> {
-            currentCategory = e.getValue() != null ? e.getValue() : "All";
+            String val = e.getValue() != null ? e.getValue() : "All";
+            if (val.contains("Hidden")) {
+                onlyHiddenGems = true;
+                currentCategory = "All";
+            } else {
+                onlyHiddenGems = false;
+                currentCategory = val;
+            }
+            updateHiddenGemsBtnStyle();
             refreshPlaces();
         });
         categoryFilter.setWidth("35%");
@@ -229,7 +296,7 @@ public class NearbyView extends HorizontalLayout implements BeforeEnterObserver 
             }
             refreshPlaces();
         });
-        radiusFilter.setWidth("28%");
+        radiusFilter.setWidth("27%");
 
         filterRow.add(searchField, categoryFilter, radiusFilter);
 
@@ -243,7 +310,7 @@ public class NearbyView extends HorizontalLayout implements BeforeEnterObserver 
         cardsContainer.setPadding(false);
         cardsContainer.setSpacing(true);
 
-        listPane.add(heading, intro, locationRow, statusRow, filterRow, resultCountSpan, cardsContainer);
+        listPane.add(heading, intro, locationRow, quickCitiesBar, statusRow, featureTogglesRow, filterRow, resultCountSpan, cardsContainer);
     }
 
     private void setupMapPane() {
@@ -284,49 +351,87 @@ public class NearbyView extends HorizontalLayout implements BeforeEnterObserver 
         refreshPlaces();
     }
 
+    private void updateHiddenGemsBtnStyle() {
+        if (hiddenGemsToggleBtn == null) return;
+        if (onlyHiddenGems) {
+            hiddenGemsToggleBtn.removeThemeVariants(ButtonVariant.LUMO_TERTIARY);
+            hiddenGemsToggleBtn.addThemeVariants(ButtonVariant.LUMO_PRIMARY);
+            hiddenGemsToggleBtn.setText("💎 Showing Hidden Gems Only (Click to show all)");
+            hiddenGemsToggleBtn.getStyle().set("background", "#2d6a4f").set("color", "#ffffff").set("font-weight", "600");
+        } else {
+            hiddenGemsToggleBtn.removeThemeVariants(ButtonVariant.LUMO_PRIMARY);
+            hiddenGemsToggleBtn.addThemeVariants(ButtonVariant.LUMO_TERTIARY);
+            hiddenGemsToggleBtn.setText("✨ Show Offbeat & Hidden Gems Only");
+            hiddenGemsToggleBtn.getStyle().set("background", "#e8f5e9").set("color", "#1b5e20").set("font-weight", "600");
+        }
+    }
+
     /**
-     * Seamless client-side JavaScript geolocation bridge.
-     * Detects real device GPS without page reload.
+     * Seamless client-side JavaScript geolocation bridge with automatic IP fallback.
+     * Uses this component's DOM element directly so $server callbacks are 100% reliable.
      */
     private void triggerClientLocationDetection() {
-        Notification.show("Detecting your location via GPS...", 2500, Notification.Position.TOP_CENTER);
+        locationStatusSpan.setText("📍 Requesting GPS location from browser...");
+        Notification.show("Detecting your live location via GPS...", 2500, Notification.Position.TOP_CENTER);
 
         String js = """
-            (function(elem) {
-                if (navigator.geolocation) {
-                    navigator.geolocation.getCurrentPosition(
-                        function(position) {
-                            var lat = position.coords.latitude;
-                            var lon = position.coords.longitude;
-                            
-                            // Reverse geocode to get human-readable city/district name
-                            var nominatimUrl = 'https://nominatim.openstreetmap.org/reverse?format=json&lat=' + lat + '&lon=' + lon;
-                            fetch(nominatimUrl, { headers: { 'User-Agent': 'TravelSphere-App/1.0' } })
-                                .then(function(res) { return res.json(); })
-                                .then(function(data) {
-                                    var addr = data.address || {};
-                                    var city = addr.city || addr.town || addr.municipality || addr.state_district || addr.state || 'My Location';
-                                    elem.$server.onClientLocationFound(lat, lon, city);
-                                })
-                                .catch(function() {
-                                    elem.$server.onClientLocationFound(lat, lon, 'GPS Location');
-                                });
-                        },
-                        function(error) {
-                            console.warn('Geolocation denied or error:', error.message);
-                        },
-                        { enableHighAccuracy: true, timeout: 8000, maximumAge: 60000 }
-                    );
-                }
-            })(document.querySelector('nearby-view') || document.body);
+            var elem = this;
+            if (navigator.geolocation) {
+                navigator.geolocation.getCurrentPosition(
+                    function(position) {
+                        var lat = position.coords.latitude;
+                        var lon = position.coords.longitude;
+                        
+                        // Reverse geocode via OpenStreetMap Nominatim
+                        var nominatimUrl = 'https://nominatim.openstreetmap.org/reverse?format=json&lat=' + lat + '&lon=' + lon;
+                        fetch(nominatimUrl, { headers: { 'User-Agent': 'TravelSphere-App/1.0' } })
+                            .then(function(res) { return res.json(); })
+                            .then(function(data) {
+                                var addr = (data && data.address) || {};
+                                var city = addr.city || addr.town || addr.village || addr.suburb || addr.municipality || addr.state_district || addr.state || 'My Location';
+                                elem.$server.onClientLocationFound(lat, lon, city);
+                            })
+                            .catch(function() {
+                                elem.$server.onClientLocationFound(lat, lon, 'Live GPS Position');
+                            });
+                    },
+                    function(error) {
+                        console.warn('GPS denied or error, falling back to IP geolocation:', error.message);
+                        // Fast IP-based geolocation fallback
+                        fetch('https://get.geojs.io/v1/ip/geo.json')
+                            .then(function(r) { return r.json(); })
+                            .then(function(data) {
+                                if (data && data.latitude && data.longitude) {
+                                    var c = data.city ? (data.city + ', ' + (data.region || '')) : 'Detected Area';
+                                    elem.$server.onClientLocationFound(parseFloat(data.latitude), parseFloat(data.longitude), c);
+                                } else {
+                                    elem.$server.onClientLocationError(error.message);
+                                }
+                            })
+                            .catch(function() {
+                                elem.$server.onClientLocationError(error.message);
+                            });
+                    },
+                    { enableHighAccuracy: true, timeout: 8000, maximumAge: 30000 }
+                );
+            } else {
+                elem.$server.onClientLocationError('Geolocation not supported by browser');
+            }
         """;
-        UI.getCurrent().getPage().executeJs(js);
+        getElement().executeJs(js);
     }
 
     @ClientCallable
     public void onClientLocationFound(double lat, double lon, String areaName) {
         setUserCoordinates(lat, lon, areaName);
-        Notification.show("📍 Location detected: " + areaName, 3000, Notification.Position.TOP_CENTER);
+        Notification notif = Notification.show("📍 Location detected: " + areaName, 3000, Notification.Position.TOP_CENTER);
+        notif.addThemeVariants(NotificationVariant.LUMO_SUCCESS);
+    }
+
+    @ClientCallable
+    public void onClientLocationError(String errorMsg) {
+        locationStatusSpan.setText("📍 Note: GPS unavailable (" + errorMsg + "). Quick-pick any city above!");
+        Notification.show("Could not access live GPS. Please pick a city pill above or choose from the dropdown.", 4000, Notification.Position.TOP_CENTER);
     }
 
     public void setUserCoordinates(double lat, double lon, String areaName) {
@@ -346,16 +451,24 @@ public class NearbyView extends HorizontalLayout implements BeforeEnterObserver 
                 currentSearch
         );
 
+        if (onlyHiddenGems) {
+            places = places.stream().filter(this::isScenicHiddenGem).toList();
+        }
+
         cardsContainer.removeAll();
-        resultCountSpan.setText(String.format("Showing %d tourist destinations near %s", places.size(), currentAreaName));
+        if (onlyHiddenGems) {
+            resultCountSpan.setText(String.format("💎 Showing %d Offbeat & Hidden Gems near %s", places.size(), currentAreaName));
+        } else {
+            resultCountSpan.setText(String.format("Showing %d tourist destinations near %s", places.size(), currentAreaName));
+        }
 
         if (places.isEmpty()) {
             Div empty = new Div();
             empty.getStyle().set("padding", "32px")
                     .set("text-align", "center")
                     .set("color", "#66766f");
-            empty.add(new H3("No destinations found within " + (int)currentRadiusKm + " km"));
-            empty.add(new Paragraph("Try selecting 'Within 250 km' or 'Any distance', or choose a nearby city from the dropdown."));
+            empty.add(new H3("No " + (onlyHiddenGems ? "hidden gems" : "destinations") + " found within " + (int)currentRadiusKm + " km"));
+            empty.add(new Paragraph("Try selecting 'Within 250 km' or 'Any distance', toggle all places, or click any city pill above."));
             cardsContainer.add(empty);
         } else {
             for (Place place : places) {
@@ -454,13 +567,16 @@ public class NearbyView extends HorizontalLayout implements BeforeEnterObserver 
     }
 
     private boolean isScenicHiddenGem(Place p) {
-        String text = (p.name() + " " + p.category() + " " + p.description()).toLowerCase();
+        String text = (p.name() + " " + p.category() + " " + p.description() + " " + p.location()).toLowerCase();
         return text.contains("hidden") || text.contains("secret") || text.contains("baoli")
                 || text.contains("stepwell") || text.contains("waterfall") || text.contains("falls")
                 || text.contains("caves") || text.contains("gorge") || text.contains("kund")
                 || text.contains("valley") || text.contains("ridge") || text.contains("viewpoint")
                 || text.contains("springs") || text.contains("sanctuary") || text.contains("lake")
-                || text.contains("dam") || text.contains("ruins") || text.contains("cove");
+                || text.contains("dam") || text.contains("ruins") || text.contains("cove")
+                || text.contains("offbeat") || text.contains("secluded") || text.contains("peaceful")
+                || text.contains("rock") || text.contains("trail") || text.contains("hill")
+                || text.contains("monastery") || text.contains("pass") || text.contains("heritage");
     }
 
     private void focusMapOnPlace(Place place) {

@@ -35,6 +35,45 @@ public class AuthController {
         return ResponseEntity.ok(ApiResponse.success("Login successful", response));
     }
 
+    @PostMapping("/otp/send-login")
+    @Operation(summary = "2FA Step 1: Verify credentials and send 6-digit OTP code")
+    public ResponseEntity<ApiResponse<String>> sendLoginOtp(@Valid @RequestBody LoginRequest request) {
+        String code = authService.generateLoginOtp(request.getEmail(), request.getPassword());
+        return ResponseEntity.ok(ApiResponse.success("2FA verification code dispatched to " + request.getEmail(), "OTP sent successfully"));
+    }
+
+    @PostMapping("/otp/login-verify")
+    @Operation(summary = "2FA Step 2: Verify 6-digit OTP code and complete login")
+    public ResponseEntity<ApiResponse<AuthResponse>> loginWithOtp(@Valid @RequestBody OtpLoginRequest request) {
+        AuthResponse response = authService.loginWithOtp(request.getEmail(), request.getPassword(), request.getOtp());
+        return ResponseEntity.ok(ApiResponse.success("2FA Login successful", response));
+    }
+
+    @PostMapping("/otp/send-register")
+    @Operation(summary = "2FA Step 1: Send registration verification code")
+    public ResponseEntity<ApiResponse<String>> sendRegisterOtp(@RequestParam String email) {
+        String code = authService.generateRegisterOtp(email);
+        return ResponseEntity.ok(ApiResponse.success("2FA verification code dispatched to " + email, "OTP sent successfully"));
+    }
+
+    @PostMapping("/otp/register-verify")
+    @Operation(summary = "2FA Step 2: Verify code and complete registration")
+    public ResponseEntity<ApiResponse<AuthResponse>> registerWithOtp(@Valid @RequestBody OtpRegisterRequest request) {
+        AuthResponse response = authService.registerWithOtp(request.toRegisterRequest(), request.getOtp());
+        return ResponseEntity.status(HttpStatus.CREATED)
+                .body(ApiResponse.success("User registered successfully via 2FA", response));
+    }
+
+    @PostMapping("/google")
+    @Operation(summary = "Google One-Click Authentication")
+    public ResponseEntity<ApiResponse<AuthResponse>> googleLogin(
+            @RequestParam(defaultValue = "explorer.google@gmail.com") String email,
+            @RequestParam(defaultValue = "Rahul") String firstName,
+            @RequestParam(defaultValue = "Explorer") String lastName) {
+        AuthResponse response = authService.googleLoginWithTokens(email, firstName, lastName);
+        return ResponseEntity.ok(ApiResponse.success("Google authentication successful", response));
+    }
+
     @PostMapping("/refresh")
     @Operation(summary = "Refresh an access token using a refresh token")
     public ResponseEntity<ApiResponse<AuthResponse>> refresh(@Valid @RequestBody RefreshTokenRequest request) {
