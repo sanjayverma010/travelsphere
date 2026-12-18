@@ -2,6 +2,7 @@ package com.travelsphere.admin;
 
 import com.travelsphere.admin.dto.CreatePlaceRequest;
 import com.travelsphere.admin.dto.DashboardStatsDto;
+import com.travelsphere.admin.dto.UpdatePlaceRequest;
 import com.travelsphere.auth.AuthService;
 import com.travelsphere.common.BadRequestException;
 import com.travelsphere.common.ResourceNotFoundException;
@@ -60,7 +61,7 @@ public class AdminService {
         return PlaceCatalog.addPlace(place);
     }
 
-    public Place updatePlace(String id, CreatePlaceRequest request) {
+    public Place updatePlace(String id, UpdatePlaceRequest request) {
         Place existing = PlaceCatalog.all().stream()
                 .filter(p -> p.id().equalsIgnoreCase(id))
                 .findFirst()

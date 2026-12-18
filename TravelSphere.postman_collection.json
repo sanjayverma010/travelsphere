@@ -1,0 +1,256 @@
+{
+  "info": {
+    "name": "TravelSphere API Collection",
+    "_postman_id": "a1b2c3d4-e5f6-7890-abcd-ef1234567890",
+    "description": "Complete Postman collection for TravelSphere REST APIs (Auth, 2FA OTP, Google Auth, Users, Places, Cloud Location & Cache, Routing, Favourites, Trips, Reviews, Admin).",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    { "key": "baseUrl", "value": "http://localhost:8080", "type": "string" },
+    { "key": "accessToken", "value": "", "type": "string" },
+    { "key": "refreshToken", "value": "", "type": "string" },
+    { "key": "tripId", "value": "", "type": "string" }
+  ],
+  "item": [
+    {
+      "name": "1. Health & Docs",
+      "item": [
+        {
+          "name": "Actuator Health",
+          "request": { "method": "GET", "url": "{{baseUrl}}/actuator/health" }
+        },
+        {
+          "name": "OpenAPI 3.0 Spec",
+          "request": { "method": "GET", "url": "{{baseUrl}}/v3/api-docs" }
+        }
+      ]
+    },
+    {
+      "name": "2. Authentication",
+      "item": [
+        {
+          "name": "Register User",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Status is 201', () => pm.response.to.have.status(201));",
+                  "const json = pm.response.json();",
+                  "if (json.data && json.data.accessToken) {",
+                  "  pm.collectionVariables.set('accessToken', json.data.accessToken);",
+                  "  pm.collectionVariables.set('refreshToken', json.data.refreshToken);",
+                  "}"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"firstName\": \"Aarav\",\n  \"lastName\": \"Sharma\",\n  \"email\": \"postman_{{$timestamp}}@travelsphere.test\",\n  \"password\": \"SecurePass@123\"\n}"
+            },
+            "url": "{{baseUrl}}/api/v1/auth/register"
+          }
+        },
+        {
+          "name": "Login User (Demo Account)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Status is 200', () => pm.response.to.have.status(200));",
+                  "const json = pm.response.json();",
+                  "pm.collectionVariables.set('accessToken', json.data.accessToken);",
+                  "pm.collectionVariables.set('refreshToken', json.data.refreshToken);"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"tourist@travelsphere.com\",\n  \"password\": \"Tourist@123456\"\n}"
+            },
+            "url": "{{baseUrl}}/api/v1/auth/login"
+          }
+        },
+        {
+          "name": "Google One-Click Login",
+          "request": {
+            "method": "POST",
+            "url": "{{baseUrl}}/api/v1/auth/google?email=explorer.google@gmail.com&firstName=Rahul&lastName=Explorer"
+          }
+        },
+        {
+          "name": "2FA Send Login OTP",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"tourist@travelsphere.com\",\n  \"password\": \"Tourist@123456\"\n}"
+            },
+            "url": "{{baseUrl}}/api/v1/auth/otp/send-login"
+          }
+        }
+      ]
+    },
+    {
+      "name": "3. Places, GPS & Cloud Cache",
+      "item": [
+        {
+          "name": "Nearby Places (Curated + Cloud)",
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/api/v1/places/nearby?latitude=22.7196&longitude=75.8577&radius=25"
+          }
+        },
+        {
+          "name": "Search Places",
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/api/v1/places/search?q=waterfall"
+          }
+        },
+        {
+          "name": "Get Place By ID",
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/api/v1/places/taj-mahal"
+          }
+        },
+        {
+          "name": "List Categories",
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/api/v1/places/categories"
+          }
+        },
+        {
+          "name": "Resolve Location (Cloud IP Fallback)",
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/api/v1/places/resolve-location?radius=25"
+          }
+        },
+        {
+          "name": "Reverse Geocode GPS",
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/api/v1/places/reverse-geocode?lat=22.7196&lon=75.8577"
+          }
+        },
+        {
+          "name": "Geocode Area / Pincode",
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/api/v1/places/geocode?q=Indore"
+          }
+        },
+        {
+          "name": "Cloud Cache Stats",
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/api/v1/places/cache-stats"
+          }
+        }
+      ]
+    },
+    {
+      "name": "4. Users, Routes, Favourites, Trips, Reviews",
+      "item": [
+        {
+          "name": "Get My Profile",
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{accessToken}}" }],
+            "url": "{{baseUrl}}/api/v1/users/me"
+          }
+        },
+        {
+          "name": "Calculate Route",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"originLat\": 28.6139,\n  \"originLon\": 77.2090,\n  \"destLat\": 27.1750,\n  \"destLon\": 78.0422,\n  \"mode\": \"DRIVING\"\n}"
+            },
+            "url": "{{baseUrl}}/api/v1/routes/calculate"
+          }
+        },
+        {
+          "name": "Add Favourite",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{accessToken}}" },
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": { "mode": "raw", "raw": "{\n  \"placeId\": \"taj-mahal\"\n}" },
+            "url": "{{baseUrl}}/api/v1/favourites"
+          }
+        },
+        {
+          "name": "Create Trip",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "const json = pm.response.json();",
+                  "if (json.data && json.data.id) pm.collectionVariables.set('tripId', json.data.id);"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{accessToken}}" },
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"Golden Triangle\",\n  \"description\": \"Delhi, Agra, Jaipur\",\n  \"startDate\": \"2026-12-20\",\n  \"endDate\": \"2026-12-25\",\n  \"placeIds\": [\"india-gate\", \"taj-mahal\", \"hawa-mahal\"]\n}"
+            },
+            "url": "{{baseUrl}}/api/v1/trips"
+          }
+        },
+        {
+          "name": "Submit Review",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{accessToken}}" },
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"rating\": 5,\n  \"title\": \"Amazing\",\n  \"comment\": \"Must visit at sunrise!\"\n}"
+            },
+            "url": "{{baseUrl}}/api/v1/places/taj-mahal/reviews"
+          }
+        }
+      ]
+    },
+    {
+      "name": "5. Admin",
+      "item": [
+        {
+          "name": "Admin Dashboard",
+          "request": { "method": "GET", "url": "{{baseUrl}}/api/v1/admin/dashboard" }
+        }
+      ]
+    }
+  ]
+}

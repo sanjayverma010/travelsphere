@@ -38,7 +38,7 @@ public class AuthController {
     @PostMapping("/otp/send-login")
     @Operation(summary = "2FA Step 1: Verify credentials and send 6-digit OTP code")
     public ResponseEntity<ApiResponse<String>> sendLoginOtp(@Valid @RequestBody LoginRequest request) {
-        String code = authService.generateLoginOtp(request.getEmail(), request.getPassword());
+        authService.generateLoginOtp(request.getEmail(), request.getPassword());
         return ResponseEntity.ok(ApiResponse.success("2FA verification code dispatched to " + request.getEmail(), "OTP sent successfully"));
     }
 
@@ -52,7 +52,7 @@ public class AuthController {
     @PostMapping("/otp/send-register")
     @Operation(summary = "2FA Step 1: Send registration verification code")
     public ResponseEntity<ApiResponse<String>> sendRegisterOtp(@RequestParam String email) {
-        String code = authService.generateRegisterOtp(email);
+        authService.generateRegisterOtp(email);
         return ResponseEntity.ok(ApiResponse.success("2FA verification code dispatched to " + email, "OTP sent successfully"));
     }
 

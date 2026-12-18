@@ -2,6 +2,7 @@ package com.travelsphere.admin;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.travelsphere.admin.dto.CreatePlaceRequest;
+import com.travelsphere.admin.dto.UpdatePlaceRequest;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -104,6 +105,48 @@ public class AdminControllerTest {
                         .content(objectMapper.writeValueAsString(request)))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.success").value(false));
+    }
+
+    @Test
+    @DisplayName("Positive: Update destination uses the path ID and does not require an ID in the body")
+    void testUpdatePlaceWithoutBodyId() throws Exception {
+        String uniqueId = "update-destination-" + System.currentTimeMillis();
+        CreatePlaceRequest createRequest = new CreatePlaceRequest(
+                uniqueId,
+                "Original Name",
+                "Monument",
+                "Original description",
+                "Original location",
+                null,
+                27.1751,
+                78.0421,
+                4.5
+        );
+
+        mockMvc.perform(post("/api/v1/admin/places")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(createRequest)))
+                .andExpect(status().isCreated());
+
+        UpdatePlaceRequest updateRequest = new UpdatePlaceRequest();
+        updateRequest.setName("Updated Name");
+        updateRequest.setCategory("Forts & Heritage");
+        updateRequest.setDescription("Updated description");
+        updateRequest.setLocation("Updated location");
+        updateRequest.setLatitude(27.1760);
+        updateRequest.setLongitude(78.0430);
+        updateRequest.setRating(4.8);
+
+        mockMvc.perform(put("/api/v1/admin/places/" + uniqueId)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(updateRequest)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.id").value(uniqueId))
+                .andExpect(jsonPath("$.data.name").value("Updated Name"))
+                .andExpect(jsonPath("$.data.category").value("Forts & Heritage"));
+
+        mockMvc.perform(delete("/api/v1/admin/places/" + uniqueId))
+                .andExpect(status().isOk());
     }
 
     @Test

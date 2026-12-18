@@ -8,7 +8,6 @@ import com.travelsphere.trips.dto.CreateTripRequest;
 import com.travelsphere.trips.dto.TripDto;
 import com.travelsphere.trips.dto.TripStopDto;
 import com.travelsphere.user.dto.UserDto;
-import com.vaadin.flow.component.UI;
 import com.vaadin.flow.component.button.Button;
 import com.vaadin.flow.component.button.ButtonVariant;
 import com.vaadin.flow.component.combobox.MultiSelectComboBox;
@@ -33,7 +32,6 @@ import java.util.List;
 public class TripsView extends VerticalLayout {
 
     private final VerticalLayout tripsContainer = new VerticalLayout();
-    private final Span emptyNotice = new Span();
 
     public TripsView() {
         setPadding(true);

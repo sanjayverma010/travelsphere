@@ -2,6 +2,8 @@ package com.travelsphere.places;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Set;
+import java.util.HashSet;
 import java.util.concurrent.CopyOnWriteArrayList;
 
 public class PlaceCatalog {
@@ -1768,6 +1770,95 @@ public class PlaceCatalog {
                         a.rating() != null ? a.rating() : 0
                 ))
                 .toList();
+    }
+
+    /**
+     * Finds nearby destinations by combining curated places with deep cloud searches cached in memory.
+     */
+    public static List<Place> findNearbyWithCloud(Double userLat, Double userLon, double radiusKm, String category, String query, CloudPlaceService cloudService) {
+        // Curated matches strictly matching category & query
+        List<Place> curatedFiltered = ALL_PLACES.stream()
+                .filter(p -> matchesFilters(p, category, query))
+                .map(p -> userLat != null && userLon != null ? p.withDistance(userLat, userLon) : p)
+                .toList();
+
+        if (userLat == null || userLon == null) {
+            return curatedFiltered.stream()
+                    .sorted((a, b) -> Double.compare(
+                            b.rating() != null ? b.rating() : 0,
+                            a.rating() != null ? a.rating() : 0
+                    ))
+                    .toList();
+        }
+
+        List<Place> merged = new ArrayList<>();
+        Set<String> seenNames = new HashSet<>();
+
+        // 1. Add curated places within radiusKm
+        for (Place p : curatedFiltered) {
+            if (radiusKm <= 0 || radiusKm >= 20000.0 || (p.distanceKm() != null && p.distanceKm() <= radiusKm)) {
+                merged.add(p);
+                seenNames.add(p.name().toLowerCase().trim());
+            }
+        }
+
+        // 2. Fetch deep places from Cloud (cached in memory) & apply same category/query/radius filters
+        if (cloudService != null) {
+            try {
+                List<Place> cloudPlaces = cloudService.fetchDeepPlacesFromCloud(userLat, userLon, radiusKm);
+                if (cloudPlaces != null && !cloudPlaces.isEmpty()) {
+                    for (Place cp : cloudPlaces) {
+                        Place withExactDist = cp.withDistance(userLat, userLon);
+                        if (!matchesFilters(withExactDist, category, query)) {
+                            continue;
+                        }
+                        if (radiusKm <= 0 || radiusKm >= 20000.0 || (withExactDist.distanceKm() != null && withExactDist.distanceKm() <= radiusKm)) {
+                            String normName = withExactDist.name().toLowerCase().trim();
+                            if (seenNames.add(normName)) {
+                                merged.add(withExactDist);
+                            }
+                        }
+                    }
+                }
+            } catch (Exception ignored) {}
+        }
+
+        // 3. Fallback: if nothing exists within a narrow radius (e.g. offline), show closest 8 matching curated places
+        if (merged.isEmpty() && !curatedFiltered.isEmpty()) {
+            return curatedFiltered.stream()
+                    .sorted((a, b) -> Double.compare(
+                            a.distanceKm() != null ? a.distanceKm() : Double.MAX_VALUE,
+                            b.distanceKm() != null ? b.distanceKm() : Double.MAX_VALUE
+                    ))
+                    .limit(8)
+                    .toList();
+        }
+
+        merged.sort((a, b) -> {
+            double da = a.distanceKm() != null ? a.distanceKm() : Double.MAX_VALUE;
+            double db = b.distanceKm() != null ? b.distanceKm() : Double.MAX_VALUE;
+            return Double.compare(da, db);
+        });
+        return merged;
+    }
+
+    private static boolean matchesFilters(Place p, String category, String search) {
+        if (category != null && !category.isBlank() && !category.equalsIgnoreCase("All")) {
+            if (!p.category().equalsIgnoreCase(category)) {
+                return false;
+            }
+        }
+        if (search != null && !search.isBlank()) {
+            String q = search.toLowerCase().trim();
+            boolean matchName = p.name().toLowerCase().contains(q);
+            boolean matchLoc = p.location().toLowerCase().contains(q);
+            boolean matchDesc = p.description().toLowerCase().contains(q);
+            boolean matchCat = p.category().toLowerCase().contains(q);
+            if (!matchName && !matchLoc && !matchDesc && !matchCat) {
+                return false;
+            }
+        }
+        return true;
     }
 
     public static Place addPlace(Place place) {

@@ -89,12 +89,17 @@ public class HomeView extends VerticalLayout {
         location.addClickListener(e -> {
             Notification.show("Requesting GPS coordinates to find destinations near you...", 3000, Notification.Position.TOP_CENTER);
             String js = """
-                if (navigator.geolocation) {
-                    navigator.geolocation.getCurrentPosition(
-                        function(pos) {
-                            window.location.href = '/nearby?lat=' + pos.coords.latitude + '&lon=' + pos.coords.longitude;
-                        },
-                        function(err) {
+                function fallbackIp() {
+                    fetch('/api/v1/places/resolve-location?radius=50')
+                        .then(function(r) { return r.ok ? r.json() : Promise.reject(); })
+                        .then(function(data) {
+                            if (data && typeof data.latitude === 'number' && typeof data.longitude === 'number') {
+                                window.location.href = '/nearby?lat=' + data.latitude + '&lon=' + data.longitude;
+                            } else {
+                                window.location.href = '/nearby';
+                            }
+                        })
+                        .catch(function() {
                             fetch('https://get.geojs.io/v1/ip/geo.json')
                                 .then(function(r) { return r.json(); })
                                 .then(function(data) {
@@ -107,11 +112,20 @@ public class HomeView extends VerticalLayout {
                                 .catch(function() {
                                     window.location.href = '/nearby';
                                 });
+                        });
+                }
+                if (navigator.geolocation) {
+                    navigator.geolocation.getCurrentPosition(
+                        function(pos) {
+                            window.location.href = '/nearby?lat=' + pos.coords.latitude + '&lon=' + pos.coords.longitude;
+                        },
+                        function(err) {
+                            fallbackIp();
                         },
                         { enableHighAccuracy: true, timeout: 7000 }
                     );
                 } else {
-                    window.location.href = '/nearby';
+                    fallbackIp();
                 }
             """;
             UI.getCurrent().getPage().executeJs(js);

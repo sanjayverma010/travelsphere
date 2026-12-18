@@ -10,6 +10,12 @@ import java.util.Optional;
 @RequestMapping("/api/v1/places")
 public class PlaceController {
 
+    private final CloudPlaceService cloudPlaceService;
+
+    public PlaceController(CloudPlaceService cloudPlaceService) {
+        this.cloudPlaceService = cloudPlaceService;
+    }
+
     @GetMapping("/nearby")
     public List<Place> nearby(
             @RequestParam(required = false) Double latitude,
@@ -17,7 +23,7 @@ public class PlaceController {
             @RequestParam(defaultValue = "1000") double radius,
             @RequestParam(required = false) String category,
             @RequestParam(required = false) String search) {
-        return PlaceCatalog.findNearby(latitude, longitude, radius, category, search);
+        return PlaceCatalog.findNearbyWithCloud(latitude, longitude, radius, category, search, cloudPlaceService);
     }
 
     @GetMapping("/search")

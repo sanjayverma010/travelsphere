@@ -15,7 +15,7 @@ RUN ./mvnw dependency:go-offline -B || true
 # Copy source code and frontend
 COPY src ./src
 
-# Package application (skipping tests during image assembly; verified during CI)
+# Package application (skipping tests during image assembly; verified in CI)
 RUN ./mvnw clean package -DskipTests -B
 
 # Stage 2: Minimal Production Runtime
@@ -33,6 +33,9 @@ RUN chown -R travelsphere:travelsphere /app
 USER travelsphere
 
 EXPOSE 8080
+
+HEALTHCHECK --interval=30s --timeout=5s --start-period=25s --retries=3 \
+  CMD wget -qO- http://localhost:8080/actuator/health || exit 1
 
 ENV JAVA_OPTS="-XX:+UseG1GC -XX:MaxRAMPercentage=75.0 -Djava.security.egd=file:/dev/./urandom"
 ENV SPRING_PROFILES_ACTIVE="prod"

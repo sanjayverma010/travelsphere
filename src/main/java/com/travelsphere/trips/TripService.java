@@ -1,6 +1,5 @@
 package com.travelsphere.trips;
 
-import com.travelsphere.common.BadRequestException;
 import com.travelsphere.common.ResourceNotFoundException;
 import com.travelsphere.places.Place;
 import com.travelsphere.places.PlaceCatalog;

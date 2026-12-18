@@ -2,6 +2,7 @@ package com.travelsphere.admin;
 
 import com.travelsphere.admin.dto.CreatePlaceRequest;
 import com.travelsphere.admin.dto.DashboardStatsDto;
+import com.travelsphere.admin.dto.UpdatePlaceRequest;
 import com.travelsphere.common.ApiResponse;
 import com.travelsphere.places.Place;
 import io.swagger.v3.oas.annotations.Operation;
@@ -41,7 +42,7 @@ public class AdminController {
     @Operation(summary = "Update an existing curated tourist destination")
     public ResponseEntity<ApiResponse<Place>> updatePlace(
             @PathVariable String id,
-            @Valid @RequestBody CreatePlaceRequest request) {
+            @Valid @RequestBody UpdatePlaceRequest request) {
         Place updated = adminService.updatePlace(id, request);
         return ResponseEntity.ok(ApiResponse.success("Place updated successfully", updated));
     }

@@ -317,13 +317,30 @@ Record-Test "Admin Create Invalid Place" "/api/v1/admin/places" "POST" "Negative
 $res = Invoke-Api -Uri "$BaseUrl/api/v1/admin/places/chandra-prabha-wildlife" -Method "DELETE"
 Record-Test "Admin Delete Destination" "/api/v1/admin/places/{id}" "DELETE" "Positive" 200 $res.StatusCode ($res.StatusCode -eq 200) "Admin deleted tourist destination"
 
-# 34. Vaadin Web Frontend - Home View (Positive)
+# 34. Cloud Cache Stats (Positive)
+$res = Invoke-Api -Uri "$BaseUrl/api/v1/places/cache-stats" -Method "GET"
+Record-Test "Cloud Place Cache Stats" "/api/v1/places/cache-stats" "GET" "Positive" 200 $res.StatusCode ($res.StatusCode -eq 200 -and $res.Json.curatedPlacesCount -gt 0) ("Cached regions: {0}, Curated places: {1}" -f $res.Json.cachedRegions, $res.Json.curatedPlacesCount)
+
+# 35. Reverse Geocode GPS Coordinates (Positive)
+$revGeoUrl = "$BaseUrl/api/v1/places/reverse-geocode?lat=22.7196" + [char]38 + "lon=75.8577"
+$res = Invoke-Api -Uri $revGeoUrl -Method "GET"
+Record-Test "Reverse Geocode GPS Coordinates" "/api/v1/places/reverse-geocode" "GET" "Positive" 200 $res.StatusCode ($res.StatusCode -eq 200 -and $res.Json.city -ne $null) ("Resolved city: {0}" -f $res.Json.city)
+
+# 36. IP Geolocation Resolve Endpoint (Positive or 503 if offline)
+$res = Invoke-Api -Uri "$BaseUrl/api/v1/places/resolve-location?radius=25" -Method "GET"
+Record-Test "Cloud IP Location Resolver" "/api/v1/places/resolve-location" "GET" "Positive" 200 $res.StatusCode ($res.StatusCode -in @(200, 503)) ("Status {0} (200 online / 503 offline)" -f $res.StatusCode)
+
+# 37. Vaadin Web Frontend - Home View (Positive)
 $res = Invoke-Api -Uri "$BaseUrl/" -Method "GET"
 Record-Test "Vaadin Frontend Home View" "/" "GET" "Positive" 200 $res.StatusCode ($res.StatusCode -eq 200 -and $res.Content -like "*TravelSphere*") "Served responsive Vaadin application root"
 
-# 35. Vaadin Web Frontend - Nearby View (Positive)
+# 38. Vaadin Web Frontend - Nearby View (Positive)
 $res = Invoke-Api -Uri "$BaseUrl/nearby" -Method "GET"
 Record-Test "Vaadin Frontend Nearby View" "/nearby" "GET" "Positive" 200 $res.StatusCode ($res.StatusCode -eq 200) "Served Leaflet interactive discovery page"
+
+# 39. Vaadin Web Frontend - Trips View (Positive)
+$res = Invoke-Api -Uri "$BaseUrl/trips" -Method "GET"
+Record-Test "Vaadin Frontend Trips View" "/trips" "GET" "Positive" 200 $res.StatusCode ($res.StatusCode -eq 200) "Served Travel Itineraries page"
 
 Write-Host "=========================================="
 $passed = ($Results | Where-Object { $_.Status -eq "PASS" }).Count

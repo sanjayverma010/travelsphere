@@ -2,7 +2,7 @@ package com.travelsphere.ui;
 
 import com.travelsphere.config.SpringContextBridge;
 import com.travelsphere.favourites.FavouriteService;
-import com.travelsphere.favourites.dto.AddFavouriteRequest;
+import com.travelsphere.places.CloudPlaceService;
 import com.travelsphere.places.Place;
 import com.travelsphere.places.PlaceCatalog;
 import com.travelsphere.user.dto.UserDto;
@@ -93,9 +93,6 @@ public class NearbyView extends HorizontalLayout implements BeforeEnterObserver 
         setupMapPane();
 
         add(listPane, mapContainer);
-
-        // Auto trigger browser GPS detection on load
-        triggerClientLocationDetection();
     }
 
     private void setupListPane() {
@@ -324,18 +321,6 @@ public class NearbyView extends HorizontalLayout implements BeforeEnterObserver 
     public void beforeEnter(BeforeEnterEvent event) {
         Map<String, List<String>> params = event.getLocation().getQueryParameters().getParameters();
 
-        if (params.containsKey("lat") && params.containsKey("lon")) {
-            try {
-                double lat = Double.parseDouble(params.get("lat").get(0));
-                double lon = Double.parseDouble(params.get("lon").get(0));
-                setUserCoordinates(lat, lon, "Detected GPS");
-            } catch (Exception ignored) {}
-        } else if (currentUserLat == null) {
-            // Default center: Delhi NCR
-            double[] def = CITY_COORDINATES.get("Delhi NCR");
-            setUserCoordinates(def[0], def[1], "Delhi NCR (Select your city above)");
-        }
-
         if (params.containsKey("category")) {
             String cat = params.get("category").get(0);
             categoryFilter.setValue(cat);
@@ -348,7 +333,25 @@ public class NearbyView extends HorizontalLayout implements BeforeEnterObserver 
             currentSearch = q;
         }
 
-        refreshPlaces();
+        if (params.containsKey("lat") && params.containsKey("lon")) {
+            try {
+                double lat = Double.parseDouble(params.get("lat").get(0));
+                double lon = Double.parseDouble(params.get("lon").get(0));
+                CloudPlaceService cloudService = SpringContextBridge.getBean(CloudPlaceService.class);
+                String resolvedName = cloudService != null ? cloudService.reverseGeocode(lat, lon) : "Detected GPS";
+                setUserCoordinates(lat, lon, resolvedName);
+                return;
+            } catch (Exception ignored) {}
+        }
+
+        if (currentUserLat == null) {
+            currentAreaName = "Detecting your live location...";
+            locationStatusSpan.setText("📍 Detecting your live location (GPS / Cloud IP)...");
+            refreshPlaces();
+            triggerClientLocationDetection();
+        } else {
+            refreshPlaces();
+        }
     }
 
     private void updateHiddenGemsBtnStyle() {
@@ -367,58 +370,112 @@ public class NearbyView extends HorizontalLayout implements BeforeEnterObserver 
     }
 
     /**
-     * Seamless client-side JavaScript geolocation bridge with automatic IP fallback.
+     * Seamless client-side JavaScript geolocation bridge with cached-location & server-side IP fallback.
      * Uses this component's DOM element directly so $server callbacks are 100% reliable.
      */
     private void triggerClientLocationDetection() {
         locationStatusSpan.setText("📍 Requesting GPS location from browser...");
-        Notification.show("Detecting your live location via GPS...", 2500, Notification.Position.TOP_CENTER);
 
         String js = """
             var elem = this;
-            if (navigator.geolocation) {
-                navigator.geolocation.getCurrentPosition(
-                    function(position) {
-                        var lat = position.coords.latitude;
-                        var lon = position.coords.longitude;
-                        
-                        // Reverse geocode via OpenStreetMap Nominatim
-                        var nominatimUrl = 'https://nominatim.openstreetmap.org/reverse?format=json&lat=' + lat + '&lon=' + lon;
-                        fetch(nominatimUrl, { headers: { 'User-Agent': 'TravelSphere-App/1.0' } })
-                            .then(function(res) { return res.json(); })
-                            .then(function(data) {
-                                var addr = (data && data.address) || {};
-                                var city = addr.city || addr.town || addr.village || addr.suburb || addr.municipality || addr.state_district || addr.state || 'My Location';
-                                elem.$server.onClientLocationFound(lat, lon, city);
-                            })
-                            .catch(function() {
-                                elem.$server.onClientLocationFound(lat, lon, 'Live GPS Position');
-                            });
-                    },
-                    function(error) {
-                        console.warn('GPS denied or error, falling back to IP geolocation:', error.message);
-                        // Fast IP-based geolocation fallback
+            var radiusKm = $0 || 50;
+            function saveCachedLocation(lat, lon, city) {
+                try {
+                    localStorage.setItem('travelsphere_last_location', JSON.stringify({
+                        lat: lat, lon: lon, city: city, ts: Date.now()
+                    }));
+                } catch (e) {}
+            }
+            function tryCachedOrError(errMsg) {
+                try {
+                    var raw = localStorage.getItem('travelsphere_last_location');
+                    if (raw) {
+                        var parsed = JSON.parse(raw);
+                        if (parsed && typeof parsed.lat === 'number' && typeof parsed.lon === 'number'
+                            && (Date.now() - (parsed.ts || 0)) < 1800000) {
+                            elem.$server.onClientLocationFound(parsed.lat, parsed.lon, (parsed.city || 'Cached Location') + ' (Cached)');
+                            return;
+                        }
+                    }
+                } catch (e) {}
+                elem.$server.onClientLocationError(errMsg);
+            }
+            function fallbackToCloudIp(errMsg) {
+                fetch('/api/v1/places/resolve-location?radius=' + encodeURIComponent(radiusKm))
+                    .then(function(r) {
+                        if (!r.ok) throw new Error('Server IP resolver unavailable');
+                        return r.json();
+                    })
+                    .then(function(data) {
+                        if (data && typeof data.latitude === 'number' && typeof data.longitude === 'number') {
+                            var c = data.city || 'Detected Area';
+                            saveCachedLocation(data.latitude, data.longitude, c);
+                            elem.$server.onClientLocationFound(data.latitude, data.longitude, c);
+                        } else {
+                            throw new Error('Invalid location response');
+                        }
+                    })
+                    .catch(function() {
                         fetch('https://get.geojs.io/v1/ip/geo.json')
                             .then(function(r) { return r.json(); })
                             .then(function(data) {
                                 if (data && data.latitude && data.longitude) {
-                                    var c = data.city ? (data.city + ', ' + (data.region || '')) : 'Detected Area';
-                                    elem.$server.onClientLocationFound(parseFloat(data.latitude), parseFloat(data.longitude), c);
+                                    var lat = parseFloat(data.latitude);
+                                    var lon = parseFloat(data.longitude);
+                                    var c = data.city ? (data.region ? data.city + ', ' + data.region : data.city) : 'Detected Area';
+                                    saveCachedLocation(lat, lon, c);
+                                    elem.$server.onClientLocationFound(lat, lon, c);
                                 } else {
-                                    elem.$server.onClientLocationError(error.message);
+                                    tryCachedOrError(errMsg);
                                 }
                             })
                             .catch(function() {
-                                elem.$server.onClientLocationError(error.message);
+                                tryCachedOrError(errMsg);
+                            });
+                    });
+            }
+            function requestGps(highAccuracy, onFail) {
+                navigator.geolocation.getCurrentPosition(
+                    function(position) {
+                        var lat = position.coords.latitude;
+                        var lon = position.coords.longitude;
+                        var acc = position.coords.accuracy ? Math.round(position.coords.accuracy) : 0;
+                        var accTag = acc > 0 ? (' [GPS ±' + acc + 'm]') : ' [Live GPS]';
+                        fetch('/api/v1/places/reverse-geocode?lat=' + encodeURIComponent(lat) + '&lon=' + encodeURIComponent(lon))
+                            .then(function(res) { return res.json(); })
+                            .then(function(data) {
+                                var city = ((data && data.city) ? data.city : 'Live GPS Position') + accTag;
+                                saveCachedLocation(lat, lon, city);
+                                elem.$server.onClientLocationFound(lat, lon, city);
+                            })
+                            .catch(function() {
+                                var city = 'Live GPS Position' + accTag;
+                                saveCachedLocation(lat, lon, city);
+                                elem.$server.onClientLocationFound(lat, lon, city);
                             });
                     },
-                    { enableHighAccuracy: true, timeout: 8000, maximumAge: 30000 }
+                    onFail,
+                    { enableHighAccuracy: highAccuracy, timeout: highAccuracy ? 15000 : 10000, maximumAge: 0 }
                 );
+            }
+            if (navigator.geolocation) {
+                requestGps(true, function(error) {
+                    if (error && error.code === 1) {
+                        // Permission denied -> go straight to IP fallback
+                        fallbackToCloudIp('Permission denied');
+                    } else {
+                        // Timeout or position unavailable -> retry with Wi-Fi/network geolocation before IP fallback
+                        console.warn('High-accuracy GPS failed, retrying network geolocation:', error.message);
+                        requestGps(false, function(err2) {
+                            fallbackToCloudIp((err2 && err2.message) || 'GPS unavailable');
+                        });
+                    }
+                });
             } else {
-                elem.$server.onClientLocationError('Geolocation not supported by browser');
+                fallbackToCloudIp('Geolocation not supported by browser');
             }
         """;
-        getElement().executeJs(js);
+        getElement().executeJs(js, currentRadiusKm);
     }
 
     @ClientCallable
@@ -443,23 +500,37 @@ public class NearbyView extends HorizontalLayout implements BeforeEnterObserver 
     }
 
     private void refreshPlaces() {
-        List<Place> places = PlaceCatalog.findNearby(
-                currentUserLat,
-                currentUserLon,
-                currentRadiusKm,
-                currentCategory,
-                currentSearch
-        );
+        CloudPlaceService cloudService = SpringContextBridge.getBean(CloudPlaceService.class);
+        boolean hadCacheBefore = cloudService != null && currentUserLat != null && currentUserLon != null
+                && cloudService.isRegionCached(currentUserLat, currentUserLon, currentRadiusKm);
+
+        List<Place> places = (currentUserLat != null && currentUserLon != null)
+                ? PlaceCatalog.findNearbyWithCloud(
+                        currentUserLat,
+                        currentUserLon,
+                        currentRadiusKm,
+                        currentCategory,
+                        currentSearch,
+                        cloudService)
+                : PlaceCatalog.findNearby(
+                        null,
+                        null,
+                        currentRadiusKm,
+                        currentCategory,
+                        currentSearch);
 
         if (onlyHiddenGems) {
             places = places.stream().filter(this::isScenicHiddenGem).toList();
         }
 
+        long cloudCount = places.stream().filter(p -> p.id().startsWith("cloud-")).count();
+        String cacheTag = cloudCount > 0 ? (hadCacheBefore ? " ⚡ Cloud Cached" : " ☁️ Cloud Deep Search") : "";
+
         cardsContainer.removeAll();
         if (onlyHiddenGems) {
-            resultCountSpan.setText(String.format("💎 Showing %d Offbeat & Hidden Gems near %s", places.size(), currentAreaName));
+            resultCountSpan.setText(String.format("💎 Showing %d Offbeat & Hidden Gems near %s%s", places.size(), currentAreaName, cacheTag));
         } else {
-            resultCountSpan.setText(String.format("Showing %d tourist destinations near %s", places.size(), currentAreaName));
+            resultCountSpan.setText(String.format("Showing %d tourist destinations near %s%s", places.size(), currentAreaName, cacheTag));
         }
 
         if (places.isEmpty()) {
@@ -493,11 +564,22 @@ public class NearbyView extends HorizontalLayout implements BeforeEnterObserver 
 
         HorizontalLayout topTags = new HorizontalLayout();
         topTags.setAlignItems(FlexComponent.Alignment.CENTER);
-        topTags.getStyle().set("gap", "8px").set("margin-bottom", "4px");
+        topTags.getStyle().set("gap", "8px").set("margin-bottom", "4px").set("flex-wrap", "wrap");
 
         Span catBadge = new Span(place.category());
         catBadge.addClassName("category-badge-tag");
         topTags.add(catBadge);
+
+        if (place.id() != null && place.id().startsWith("cloud-")) {
+            Span cloudBadge = new Span("☁️ Cloud Discovered");
+            cloudBadge.getStyle().set("background", "#e3f2fd")
+                    .set("color", "#0d47a1")
+                    .set("font-size", "11px")
+                    .set("font-weight", "600")
+                    .set("padding", "2px 8px")
+                    .set("border-radius", "10px");
+            topTags.add(cloudBadge);
+        }
 
         if (isScenicHiddenGem(place)) {
             Span gemBadge = new Span("✨ Hidden Gem / Scenic Spot");
@@ -651,6 +733,23 @@ public class NearbyView extends HorizontalLayout implements BeforeEnterObserver 
                         maxZoom: 19,
                         attribution: '© OpenStreetMap contributors | TravelSphere'
                     }).addTo(map);
+
+                    // Allow clicking anywhere on OpenStreetMap to set exact location
+                    var nearbyElem = document.querySelector('.nearby-view');
+                    map.on('click', function(ev) {
+                        if (!nearbyElem || !nearbyElem.$server) return;
+                        var cLat = ev.latlng.lat;
+                        var cLon = ev.latlng.lng;
+                        fetch('/api/v1/places/reverse-geocode?lat=' + encodeURIComponent(cLat) + '&lon=' + encodeURIComponent(cLon))
+                            .then(function(r) { return r.json(); })
+                            .then(function(d) {
+                                var label = ((d && d.city) ? d.city : 'Pinned Location') + ' [Map Pin]';
+                                nearbyElem.$server.onClientLocationFound(cLat, cLon, label);
+                            })
+                            .catch(function() {
+                                nearbyElem.$server.onClientLocationFound(cLat, cLon, 'Pinned Location [Map Pin]');
+                            });
+                    });
                     
                     // User Location Marker
                     if (userLat !== null && userLon !== null) {
